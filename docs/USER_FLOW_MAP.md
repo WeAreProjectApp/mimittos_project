@@ -4,303 +4,8 @@
 
 Use this document to understand each flow's steps, branching conditions, role restrictions, and API contracts before writing or reviewing E2E tests.
 
-**Version:** 1.5.13
-**Last Updated:** 2026-10-11
-
-## Revisión dirigida r5 — 2026-10-11
-
-El registro se limita a la identidad de líneas de carrito, la vigencia del
-detalle administrativo y la lectura previa de la cinta. La autoría parte de
-`14a310a58d883ba191607faf2d5c38ffd8392c3d`; las ejecuciones de aceptación se
-deben realizar sobre el commit limpio del tren combinado. Los casos descritos
-fijan criterios de aceptación: las etiquetas no acreditan cobertura. El estado,
-SHA probado, PR y artefactos se consultan en el registro local de la ronda
-`/tmp/mimittos-improvement-10102026-r5/`, indicado en
-[tasks/active_context.md](../tasks/active_context.md).
-Se mantienen las brechas históricas, categorías y el fallo o bloqueo del PUT
-de cinta fuera del alcance aprobado.
-
-### Roles y convenciones r5
-
-- Visitante o cliente: configura y conserva cada peluche antes de enviar el
-  pedido. Nombre, frase y archivos son parte de la configuración ya ofrecida.
-- Personal administrativo: consulta el detalle vigente y recupera manualmente
-  la lectura de la cinta antes de poder editarla.
-- Los mocks se restringen a HTTP y almacenamiento. Los resultados deben ser
-  visibles después de completar las respuestas retenidas, sin esperas de
-  duración arbitraria. El payload de pedido complementa la navegación visible.
-- Los test IDs de carrito conservan el SKU y se acotan por la personalización
-  visible. La identidad local estable gobierna mutaciones, claves y enlaces de
-  recuperación; nunca se envía como dato de pedido.
-
-### Visitante o cliente — matriz r5
-
-| Interacción | Clase | Resultado requerido |
-|---|---|---|
-| Agregar el mismo producto/talla/color para Luna y Sol con frases distintas | success | Se conservan dos líneas y ambas configuraciones llegan al pedido, sin ID local en el payload. |
-| Cambiar cantidad o eliminar una línea entre hermanos del mismo SKU | success | Sólo cambia la línea elegida; el hermano conserva configuración, cantidad e importe. |
-| Recargar dos veces tras cambiar una cantidad | display | Se conservan las dos configuraciones, cantidades e identidades. La normalización mantiene almacenamiento `cart`, versión 0, sin borrar o fusionar líneas válidas. |
-| Recuperar el archivo rechazado de una línea entre hermanos del mismo SKU | error · success | El enlace identifica la línea afectada; el reemplazo conserva al hermano y sólo transmite nuevas referencias/capacidades en la línea corregida. |
-| Fallar la subida durante esa recuperación | failure | El error y el reintento permanecen disponibles; ambas líneas conservan su configuración y cantidades. |
-
-La identidad no crea una validación de formulario ni una vista independiente.
-Los casos de fusión exacta, cotización, IDs faltantes/duplicados y normalización
-idempotente pertenecen a pruebas unitarias del store; no se inventan flujos UI
-para operaciones internas ni se promete recuperar personalizaciones ya perdidas.
-
-### Personal administrativo — matriz r5
-
-| Interacción | Clase | Resultado requerido |
-|---|---|---|
-| Abrir A, cerrar y abrir B; completar B antes que A | success | El diálogo de B conserva el cliente y dirección de B tras terminar A. |
-| Fallar A mientras B sigue pendiente | success | B sigue mostrando «Cargando detalle…», sin el error antiguo; después muestra los datos de B. |
-| Fallar la solicitud vigente de B | failure | El diálogo de B muestra «No se pudo cargar el detalle del pedido.», no muestra datos de A y permite cerrar. |
-| Abrir configuración con GET de cinta pendiente y luego editar/guardar | success | La región «Cinta de promoción» muestra «Cargando cinta…» y bloquea controles; tras leer los valores reales permite editar y el PUT correcto muestra «✓ Guardado». |
-| Fallar GET de cinta y pulsar «Reintentar carga» | failure · success | Muestra «No se pudo cargar la cinta de promoción. Intenta de nuevo.»; permanece bloqueada hasta leer los valores reales en el reintento manual. No emite PUT antes de una lectura válida. |
-
-`content_json={}` es una lectura válida y conserva los defaults actuales; se
-comprueba en unitarias. La imagen hero permanece independiente. El detalle no
-tiene validación local separada; su carga es un estado transitorio de abrirlo,
-no un nuevo outcome `display`. El fallo antiguo que se ignora no acredita
-`failure`: esa clase se exige a la solicitud vigente y al GET de cinta.
-
-### E2E Coverage Index — criterios y alcance de validación combinada r5
-
-| ID | Spec dueño | Casos dirigidos |
-|---|---|---|
-| `cart-add` | `frontend/e2e/app/peluch-detail.spec.ts` | Dos nombres/configuraciones del mismo SKU conservados hasta enviar el pedido. |
-| `cart-update-qty`, `cart-remove`, `cart-persist` | `frontend/e2e/app/cart.spec.ts` | Mutaciones de una sola línea y conservación tras dos recargas. |
-| `checkout-personalization-media-recovery` | `frontend/e2e/app/order-privacy-recovery.spec.ts` | Recuperación exitosa y fallo de subida entre hermanos del mismo SKU. |
-| `backoffice-order-detail` | `frontend/e2e/backoffice/backoffice-order-actions.spec.ts` | Dos órdenes de respuesta y error vigente; `success` y `failure` requieren datos/avisos visibles. |
-| `backoffice-promo-banner-save` | `frontend/e2e/backoffice/backoffice-config.spec.ts` | GET pendiente antes de guardar y recuperación manual tras GET fallido; no incluye fallo/bloqueo de PUT. |
-
-La adaptación de `frontend/e2e/app/checkout.spec.ts` conserva su comprobación
-del contenido persistido y la estabilidad de IDs tras corregir cantidad; no
-añade una causa ni aumenta los outcomes del checkout. Sólo se incorpora el
-nuevo ID/tag `backoffice-order-detail`. Las pruebas con frontera HTTP simulada
-acreditan comportamiento frontend; no acreditan persistencia Django, pagos ni
-cobertura completa del proyecto.
-
-## Revisión dirigida r4 — 2026-10-10
-
-La revisión de `e2e-user-flows-check` contrasta exclusivamente el descarte de
-borrador y la precedencia de solicitudes del dashboard con la aplicación de
-Observabilidad `c2c097d389e75d1b82c839dc58991829f4f2dfc3`. Conserva los IDs:
-el descarte añade `failure`; el filtro conserva únicamente `success`, incluido
-su fallback silencioso. El registro 1.5.12 no amplía categorías, retirada de
-color completo ni los 32 flujos parciales históricos.
-
-### Revisión posterior del registro 1.5.12
-
-Se revisó el tren `81e50f74142c86c43a7fdda34f10b96e6ce5d4a6` y la corrección
-`957f9cbb2b10efa93cf27414ed33b788baff664f`: sólo cambia
-`frontend/components/admin/__tests__/PeluchForm.test.tsx`. La prueba del
-reintento tras desconexión comprueba una segunda llamada DELETE, mantiene su
-respuesta pendiente y entrega después el 404; así evita aceptar el mensaje
-anterior como evidencia del segundo fallo. No modifica aplicación, UX, IDs,
-contratos ni outcomes. El descarte sigue requiriendo 204 para salir.
-
-Este refresh documental es posterior a la corrección que invalidó freshness;
-no atribuye pruebas al nuevo commit. El conductor verificará freshness y CI
-sobre el tren resultante, conservando la procedencia de ejecuciones anteriores.
-
-### Personal administrativo — matriz de los dos flujos
-
-| Interacción | Clase | Resultado requerido |
-|---|---|---|
-| Confirmar descarte del borrador y recibir DELETE 204 | success | La interfaz vuelve a `/backoffice/peluches`. |
-| Confirmar descarte y recibir HTTP 200, 404, 500 o desconexión | failure | Conserva URL, título, categoría y foto; muestra «No pudimos confirmar la eliminación del borrador. Intenta de nuevo.» y permite reintentar hasta recibir 204. |
-| Declinar la confirmación del descarte | success | Vuelve al listado conservando el borrador, sin emitir DELETE. |
-| Validación propia del descarte | n/a | No existe un formulario de validación separado; la confirmación forma parte de la acción. |
-| Vista independiente del descarte | n/a | El formulario y la foto son precondiciones, no una vista nueva. |
-| Aplicar período B mientras A está pendiente y recibir B antes que A | success | Se conservan los 12 pedidos y $1.200.000 de B después de llegar A con 42 pedidos. |
-| Terminar A mientras B sigue pendiente | success | «Cargando analytics...» permanece hasta finalizar B; A no instala datos. |
-| Fallo de la solicitud vigente del dashboard | n/a como clase independiente | Fallback silencioso: termina carga y conserva el último resultado aceptado, o ausencia inicial. Se verifica en pruebas unitarias, sin crear aviso ni flujo nuevo. |
-| Validación o vista nueva del filtro | n/a | Las fechas y el resumen existentes son parte de Aplicar; no se modifica su UX. |
-
-### E2E Coverage Index — alcance r4
-
-| ID | Spec dueño | Casos dirigidos y estado |
-|---|---|---|
-| `backoffice-peluch-create-cancel-discards-draft` | `frontend/e2e/backoffice/backoffice-peluch-draft-lifecycle.spec.ts` | Cinco casos aprobados: éxito previo y cuatro respuestas no confirmadas (200, 404, 500 y red), seguidas de reintento204; control independiente del DELETE de foto. Ejecución local de autoría r4, no verificación final del tren. |
-| `backoffice-analytics-date-filter` | `frontend/e2e/backoffice/backoffice-analytics.spec.ts` | Tres casos aprobados: aplicación normal y dos órdenes de respuestas HTTP retenidas, con datos/carga visibles comprobados después de ambas respuestas. Ejecución local de autoría r4, no verificación final del tren. |
-
-La corrección del enlace de correo se comprueba mediante `mailoutbox` en backend;
-la navegación a su destino reutiliza el caso de registro de
-`frontend/e2e/auth/auth.spec.ts` sin modificarlo. Las pruebas con frontera HTTP
-simulada acreditan comportamiento visible del widget, no persistencia de Django.
-La autoría de pruebas `9387b564c0a9758a26e545fb693af5dee73a11c8` ejecutó **9/9 E2E** sin fallos,
-reintentos ni omitidos: ocho casos en los dos specs dirigidos y uno de registro
-existente. La aplicación servida por el runtime scratch correspondía a
-`94937047f52588c7330bcde01f429c73634a10fb`; son SHAs distintos y la ejecución
-no se atribuye al commit final del tren. El gate dirigido strict, junk-error y
-ESLint real terminó sin hallazgos. Los JSON/JUnit nativos y comandos están en
-`frontend/test-results/improvement-20261010-r4/autor-qa/lote-2/` y `lote-3/`;
-el gate corresponde a `gate-9387b56/`. La primera llamada, `lote-1/`, no ejecutó
-pruebas por una configuración externa que cargaba Playwright dos veces; se
-conserva como error de infraestructura sin crédito de aceptación.
-
----
-
-## Revisión dirigida r3 — 2026-10-10
-
-La auditoría canónica `e2e-user-flows-check` contrasta exclusivamente puente
-administrativo y borrado de fotos con el código de sus autores. Añade dos IDs,
-sin inventar clases por cuota. El Verifier ejecutó 17/17 E2E sobre
-`232d46706020c61fb48df4f1a23896bce22f8284`; el conductor confirmó
-130 casos focales, tres gates strict con Ruff real y CI 8/8 sobre ese
-conjunto. El baseline real de login-CSRF se reprodujo sobre `7bd32780`,
-sin mocks de propiedad; permanece separado de la aceptación corregida.
-
-### Revisión posterior del registro 1.5.10
-
-Se revisó el diff integrado `62baf3a..232d467`: el único archivo cambiado
-es `backend/base_feature_app/tests/views/test_admin_login_handoff.py`.
-El commit de Seguridad `3f1e282` añadió docstrings y sustituyó dos listas
-de nombres de parámetros por tuples, conservando entradas y assertions.
-El detector de freshness incluye ese test en sus fuentes; la presente
-revisión contrasta el puente y el borrado de fotos con la aplicación del
-queue y actualiza legítimamente el registro después de ese cambio.
-
-No cambian IDs, contratos ni outcomes: `admin-login-handoff` conserva
-success/error; `backoffice-peluch-color-photo-delete` conserva
-success/failure. Tampoco se alteran otros flujos ni los 32 flujos parciales
-históricos del audit global. La aceptación del conjunto anterior no se
-reetiqueta como ejecución de este nuevo commit documental; su cierre y
-procedencia quedan en el manifest final y el archivo de la ronda.
-
-### Auth — handoff administrativo firmado
-
-| Interacción | Clase | Resultado requerido |
-|---|---|---|
-| Superusuario elige «Login as this user» y el destinatario abre el handoff | success | El fragmento firmado se canjea por `access`, `refresh` y el usuario objetivo mediante POST `/api/admin-login/handoff/`; la sesión llega a `/`. |
-| Abrir enlace sin handoff, JWT legacy en query o handoff inválido/expirado | error | Se limpian fragmento y parámetros `access`/`refresh`, aparece «El enlace de acceso no es válido o ha expirado.» y la sesión previa permanece. |
-| Fallo diferenciado de servidor o transporte | n/a | La UI no define un resultado distinto del rechazo mostrado; no se añade clase por cuota. |
-| Estado transitorio de canje | n/a | «Iniciando sesión...» no habilita una decisión ni interacción separada. |
-
-El actor emisor es superusuario activo/verificado; el destinatario es un
-usuario activo/verificado elegible. El E2E inicia sesión en Django Admin real,
-consume su enlace y crea un pedido sintético por checkout real. El rechazo
-de JWT antiguo conserva B: B consulta su dirección y A recibe 403. La BD
-SQLite, API y navegador deben corresponder al SHA probado; respuestas HTTP
-simuladas no acreditan esta cadena de propiedad. La expiración y elegibilidad
-se comprueban en backend, sin añadir E2E redundantes.
-
-### Backoffice — borrar foto de color persistida
-
-| Interacción | Clase | Resultado requerido |
-|---|---|---|
-| Staff elimina una foto persistida y el servidor responde 204 | success | Se retira sólo la miniatura elegida; las fotos hermanas siguen visibles. |
-| DELETE devuelve 404, 500 o falla la red | failure | Todas las fotos persistidas permanecen y aparece «No pudimos confirmar la eliminación de la imagen. Intenta de nuevo.». |
-| Validación propia de formulario | n/a | La acción no tiene validación local; el alcance aprobado cubre 404, 500 y red. |
-| Vista independiente de galería | n/a | Las fotos son precondición del borrado, bajo el detalle existente. |
-
-La UI real usa `peluch-color-photo` y `peluch-color-photo-remove`. El E2E
-controla sólo la frontera HTTP de DELETE; comprueba el efecto visible y la
-foto hermana, sin atribuir persistencia de backend al mock. No amplía el
-alcance a quitar el color completo, uploads ni descartar borradores.
-
-### E2E Coverage Index — alcance r3
-
-| ID | Spec dueño | Casos dirigidos y estado |
-|---|---|---|
-| `admin-login-handoff` | `frontend/e2e/auth/admin-login.spec.ts` | Tres casos: emisión real de Django Admin, JWT antiguo y rechazo real del handoff; aprobados por el Verifier en `232d467`. |
-| `backoffice-peluch-color-photo-delete` | `frontend/e2e/backoffice/backoffice-peluch-draft-lifecycle.spec.ts` | Cuatro casos: 404, 500, red y 204; aprobados por el Verifier en `232d467`. |
-
-El gate estático focal pasó con severidad estricta y lint externo: cero
-errores; el runtime se acredita por la ejecución independiente sobre el
-SHA anterior indicado, no por el crédito estático. Correo sólo requiere pruebas
-backend del autor. Categorías continúa como deuda discrecional fuera de cupo.
-
----
-
-## Revisión dirigida r2 — 2026-10-11
-
-La revisión de `e2e-user-flows-check` cubre registro ante fallo de correo
-y ciclo de borradores administrativos; el cierre incorpora únicamente el
-caso obligatorio de retroceso del navegador aprobado después del fallo CI. El registro JSON es la referencia
-para IDs/outcomes. Esta sección describe el contrato aprobado; la QA del SHA
-de aplicación sobre `160beb3bd70b1dd5b22c9a9b3d70def2464d1972` está
-**aprobada**: 65 backend, 18 unit y 19 E2E sin fallos/skips. La ejecución
-útil del caso de retroceso corregido y la aceptación del árbol final/CI
-siguen pendientes; no se extiende el veredicto a todo el mapa.
-
-### Roles y convenciones
-
-Invitado: registra su correo sin abrir sesión hasta verificarlo. Staff:
-crea, reabre, publica o descarta borradores. El cliente autenticado conserva
-las restricciones públicas: un borrador devuelve 404. Las pruebas usan tags
-`@flow` existentes y `@outcome` explícito; no se añaden IDs ni outcomes.
-APIClient prueba Django real con BD/medios aislados; Playwright prueba la UI
-real del SHA final con respuestas controladas en la frontera HTTP. Estas dos
-capas no equivalen a una integración navegador–Django.
-
-### Invitado — registro con correo pendiente
-
-| Interacción | Clase | Resultado requerido |
-|---|---|---|
-| Enviar formulario válido y confirmar envío | success | 201 para cuenta nueva o 200 para pendiente; aparece verificación, sin tokens. |
-| Enviar datos inválidos o repetir antes de un minuto | error | Error de validación o 429; conserva formulario y presupuesto. |
-| El transporte no confirma envío | failure | 503: «No pudimos confirmar el envío del código. Tu cuenta sigue pendiente de verificación. Espera al menos un minuto antes de volver a intentarlo.»; no afirma que envió el código. |
-| Consultar el formulario después de 503 | display | Datos conservados, error visible, botón disponible; el código de verificación no aparece. |
-
-Cuenta, código y presupuesto se conservan ante False; no se añade reintento
-SMTP automático. Pasado el límite vigente, el visitante puede repetir y
-avanzar a verificación si el envío se confirma. La verificación mantiene
-`new_password` elegida por el dueño del correo.
-
-### Staff — ciclo del borrador
-
-| Interacción | Clase | Resultado requerido |
-|---|---|---|
-| Primera foto, siguiente foto y guardar | success | Un único borrador inactivo; subidas posteriores y PATCH usan su slug; publica sólo según la casilla. |
-| Reabrir un borrador y guardar desmarcado | success | Detalle accesible a staff; casilla desmarcada y PATCH con false. |
-| Cancelar y confirmar descarte | success | DELETE elimina el inactivo; vuelve al listado. |
-| Intentar subir antes de título/categoría | error | Mensaje de validación; no crea borrador. |
-| API rechaza creación o subida | failure | Imagen fallida/reintentable y guardado bloqueado mientras haya trabajo pendiente. |
-| Abrir borrador existente | display | La casilla refleja false; el fallback true sólo conserva compatibilidad con DTO antiguo sin campo. |
-
-Invitados/clientes no acceden al detalle del borrador ni pueden cambiarlo:
-404 sin mutación. Activos mantienen GET público y escritura sólo de staff.
-La exposición de `is_active` en el detalle es administrativa. Permisos,
-persistencia real y foto multipart se verifican en APIClient; la casilla,
-navegación, payload y estados de imagen se verifican también en UI.
-
-### E2E Coverage Index — alcance r2
-
-| IDs existentes | Spec dueño | Estado de aceptación |
-|---|---|---|
-| `auth-sign-up-form` | `frontend/e2e/auth/auth.spec.ts` | Aprobado en `160beb3`: 503 → error/formulario, 429 inmediato y recuperación; API real/ UI con frontera simulada. |
-| `backoffice-peluch-create-draft-on-color-upload`, `backoffice-peluch-create-cancel-discards-draft`, `backoffice-peluch-edit` | `frontend/e2e/backoffice/backoffice-peluch-draft-lifecycle.spec.ts` | Aprobado en `160beb3`: continuar, guardar, descartar y reabrir desmarcado; API real/ UI con frontera simulada. |
-
-Audit estático de esta rama documental: signup es partial (failure sin
-crédito); edit es partial (error/failure sin crédito); creación/descarte
-reciben crédito de los mocks antiguos. Esos estados no acreditan aceptación
-de los escenarios nuevos ni persistencia del backend. Freshness dio exit 0.
-
-Contraste posterior con aplicación/specs del tren `160beb3`: signup obtiene
-crédito estático de las cuatro clases, edit mantiene error/failure históricos
-sin crédito. E2E conjunto obtuvo 19/19 y dictamen APPROVED del Verifier sobre ese SHA;
-APIClient real y Jest cuentan también con artefactos aprobados del tren. Freshness del tren indicó
-fecha de formulario/tests más nueva que el mapa; este contraste dirigido no
-oculta el aviso y se repetirá tras integrar la actualización documental.
-
-### Corrección obligatoria de `home-to-catalog`
-
-El caso existente `should use browser back button correctly` espera una
-primera tarjeta visible, hace click y exige URL de detalle antes de retroceder.
-Después exige catálogo y finalmente Inicio. Conserva nombre, tags y las
-excepciones previas de selector; elimina únicamente el count/conditional que
-podía aprobar sin acciones. El fallo CI era distinto del registro: retrocedía
-antes de llegar al detalle. No se añade flujo, mock, helper, timeout o cambio
-de aplicación. La ejecución local anterior con catálogo vacío no acredita
-este comportamiento; el caso corregido requiere fixtures scratch útiles en
-el tren/CI antes de declararlo validado. La comprobación presente es estática.
-
-Las cuatro clases ya estaban declaradas para signup/creación; no se inventan
-outcomes faltantes ni se acreditan nuevos casos antes de ejecutarlos. Los gaps
-anteriores fuera de estos flujos se conservan. El rechazo adversarial de
-multipart pertenece a integración backend, no a un nuevo flujo de navegador.
+**Version:** 1.5.5
+**Last Updated:** 2026-10-02
 
 ---
 
@@ -352,11 +57,9 @@ multipart pertenece a integración backend, no a un nuevo flujo de navegador.
 | `payment-page-display` | Payment Page | payment | P1 | shared | `/payment` |
 | `order-confirmed-display` | Order Confirmed | payment | P1 | shared | `/order-confirmed` |
 | `review-submit` | Submit Review | reviews | P2 | user | `/peluches/[slug]` |
-| `backoffice-navigation` | Responsive Backoffice Navigation | backoffice | P3 | staff | `/backoffice`, `/backoffice/pedidos` |
 | `backoffice-login` | Staff Sign-In | backoffice | P2 | staff | `/sign-in` |
 | `backoffice-dashboard-display` | Backoffice Dashboard | backoffice | P2 | staff | `/backoffice` |
 | `backoffice-order-management` | Order Management | backoffice | P2 | staff | `/backoffice/pedidos` |
-| `backoffice-order-detail` | Current Order Detail | backoffice | P2 | staff | `/backoffice/pedidos` |
 | `backoffice-order-filter` | Filter Backoffice Orders by Status | backoffice | P2 | staff | `/backoffice/pedidos` |
 | `backoffice-order-pagination` | Paginate Backoffice Orders | backoffice | P2 | staff | `/backoffice/pedidos` |
 | `backoffice-peluch-list` | Peluch List | backoffice | P3 | staff | `/backoffice/peluches` |
@@ -380,7 +83,6 @@ multipart pertenece a integración backend, no a un nuevo flujo de navegador.
 | `payment-pse-submit` | Pay with PSE | payment | P2 | shared | `/payment` |
 | `payment-pse-legal-entity-nit` | PSE legal entity requires NIT | payment | P2 | shared | `/payment` |
 | `payment-bancolombia-submit` | Pay with Bancolombia | payment | P2 | shared | `/payment` |
-| `purchase-form-controls-compact` | Purchase Controls Without iOS Zoom (compact) | purchase | P2 | shared | `/peluches/[slug]`, `/payment` |
 | `backoffice-analytics-date-filter` | Filter Analytics by Date Range | backoffice | P3 | staff | `/backoffice` |
 | `backoffice-analytics-export-csv` | Export Orders CSV | backoffice | P3 | staff | `/backoffice` |
 | `backoffice-peluch-toggle-featured` | Toggle Peluch Featured | backoffice | P3 | staff | `/backoffice/peluches` |
@@ -502,11 +204,11 @@ Una cuenta activa y con correo verificado completa credenciales y CAPTCHA config
 
 **Roles:** guest. **Ruta:** `/sign-up` en el paso de verificación. **API:** `POST /api/verify_registration/`.
 
-1. El visitante introduce el código de registro recibido por correo y elige su contraseña.
-2. El servidor exige `new_password` válida y comprueba cuenta activa, correo pendiente, propósito `registration`, caducidad y uso previo bajo bloqueo transaccional.
-3. El éxito reemplaza la contraseña del pre-registro, verifica el correo, consume el código, abre la sesión y muestra los pedidos. La contraseña anterior ya no permite entrar.
+1. El visitante introduce el código de registro recibido por correo.
+2. El servidor comprueba cuenta activa, correo pendiente, propósito `registration`, caducidad y uso previo bajo bloqueo transaccional.
+3. El éxito marca sólo el correo como verificado, consume el código, abre la sesión y muestra los pedidos.
 
-Un código incorrecto, vencido, utilizado o de recuperación de contraseña rechaza la operación sin abrir sesión. Omitir la contraseña o enviar una que no cumple la validación no consume el código ni cambia la cuenta. Una cuenta bloqueada no se reactiva. Dos solicitudes simultáneas sólo pueden consumir el código una vez.
+Un código incorrecto, vencido, utilizado o de recuperación de contraseña rechaza la operación sin abrir sesión. Una cuenta bloqueada no se reactiva. Dos solicitudes simultáneas sólo pueden consumir el código una vez.
 
 ---
 
@@ -778,8 +480,8 @@ Un código incorrecto, vencido, utilizado o de recuperación de contraseña rech
 **Steps:**
 
 1. User navigates to `/cart`.
-2. Cart displays each item: image, title, size/color, decrement/increment controls, **Eliminar** button, and line total.
-3. **Update quantity:** User clicks **+** or **−**; `cartStore.updateQuantity(key, qty)` recalculates the line and subtotal.
+2. Cart displays each item: image, title, size/color, quantity input, **Eliminar** button, line total.
+3. **Update quantity:** User changes the number input → `cartStore.updateQuantity(key, qty)`.
 4. **Remove item:** User clicks **Eliminar** → `cartStore.removeFromCart(key)`.
 5. **Subtotal** recalculates: `sum of (unit_price + personalization_cost) * quantity` per item.
 
@@ -789,7 +491,7 @@ Un código incorrecto, vencido, utilizado o de recuperación de contraseña rech
 |-----------|----------|
 | Cart is empty | "Tu carrito está vacío." message |
 | Single item removed | If last item, shows empty cart message |
-| User decrements quantity at one | Quantity remains one; removal uses the separate **Eliminar** control |
+| Quantity set to 0 or negative | Minimum enforced by `min={1}` on input |
 
 ---
 
@@ -838,7 +540,6 @@ navigating to payment. Later private requests send it as `X-Order-Access`.
 | Created | Store capability, then navigate to `/payment?order=...` |
 | Inaccessible personalization | Identify the affected line, preserve cart and offer **Volver a personalizar** |
 | Reupload | Preserve product, size, color and quantity before resubmitting |
-| Rejected quantity, product, size or color | Identify the affected line and show its exact validation message; preserve cart for correction and retry |
 | Other API failure | Generic error; cart retained |
 
 ---
@@ -982,7 +683,6 @@ The per-product huella cost is retained.
 1. Corazón section rendered with `corazon_extra_cost` shown.
 2. User enters a phrase (max 50 characters).
 3. `personalization_cost` increases by `corazon_extra_cost`.
-4. On add to cart and checkout, the phrase is sent as `corazon_phrase` in the order item payload.
 
 ---
 
@@ -1090,27 +790,6 @@ denial stops further status checks and returns to recovery.
 ---
 
 ## Reviews Module
-
-### review-display
-
-| Field | Value |
-|-------|-------|
-| **Priority** | P2 |
-| **Roles** | shared |
-| **Frontend route** | `/peluches/[slug]` |
-| **API endpoints** | `GET /api/peluches/{slug}/reviews/` |
-
-1. The visitor enters a peluch detail through the catalog.
-2. The page loads approved public reviews and displays each reviewer name, rating, and comment.
-3. A guest can read the reviews and receives **Iniciar sesión** instead of submission controls.
-4. For an authenticated visitor, `is_mine` marks an existing own review; the page keeps that review visible and hides the duplicate submission form.
-
-| Condition | Behavior |
-|-----------|----------|
-| No approved reviews | No review cards are rendered. |
-| Guest visitor | Public reviews remain visible and the page offers **Iniciar sesión**. |
-| `is_mine` review | Existing own review remains visible; **Deja tu reseña** and **Publicar reseña** are absent. |
-| Authenticated visitor without an own review | The submission path belongs to `review-submit`. |
 
 ### review-submit
 
@@ -1604,17 +1283,6 @@ Private process sends X-Order-Access; an access denial clears the stale capabili
 
 User selects the **Bancolombia** tab on `/payment`, picks person type and ID type/number, and submits. `paymentService.processBancolombia` returns a `redirect_url`; the browser navigates to Bancolombia for transfer authorization.
 
-### purchase-form-controls-compact
-
-| Field | Value |
-|-------|-------|
-| **Priority** | P2 |
-| **Roles** | shared |
-| **Frontend route** | `/peluches/[slug]`, `/payment` |
-| **API endpoints** | None (typography only; the payment submit itself is `payment-card-submit`) |
-
-At the compact viewport (412×915) the user types the huella name and the corazón phrase on `/peluches/[slug]` and the card holder, expiry and CVV on `/payment`. Every text control renders at 16 px or more, so iOS Safari does not zoom on focus (RESPONSIVE_STANDARDS FORM-3), and the typed values stay in the controls. The checkout form controls follow the same rule and are asserted by the checkout unit tests.
-
 ### backoffice-analytics-date-filter
 
 | Field | Value |
@@ -1622,9 +1290,9 @@ At the compact viewport (412×915) the user types the huella name and the coraz�
 | **Priority** | P3 |
 | **Roles** | staff |
 | **Frontend route** | `/backoffice` |
-| **API endpoints** | `GET /api/analytics/dashboard/?date_from=<date>&date_to=<date>` |
+| **API endpoints** | `GET /api/analytics/dashboard/?from=<date>&to=<date>` |
 
-Staff selecciona `dateFrom` y `dateTo` y pulsa **Aplicar**. `analyticsAdminService.getDashboard` envía `date_from` y `date_to`. Sólo la invocación más reciente actualiza resumen, gráficos y carga, incluso si reaplica las mismas fechas; una respuesta anterior se ignora. Editar fechas sin aplicar no invalida la solicitud vigente. Si esta falla, termina la carga y conserva los últimos datos aceptados, o su ausencia si aún no hubo éxito, sin mensaje nuevo. KPIs y CSV conservan sus flujos independientes.
+Staff sets the `dateFrom` and `dateTo` inputs at the top of the analytics dashboard and clicks **Aplicar**. `analyticsAdminService.getDashboard(from, to)` re-fetches all KPI widgets and charts (orders trend, customers, devices, top peluches, traffic sources) for the new range.
 
 ### backoffice-analytics-export-csv
 
@@ -1753,14 +1421,7 @@ Staff types a tracking number into the per-row input and clicks the **✓** butt
 | **Frontend route** | `/backoffice/configuracion` |
 | **API endpoints** | `PUT /api/content/promo_banner/` |
 
-El personal primero lee la cinta existente mediante GET. La región «Cinta de
-promoción» mantiene sus controles y guardado deshabilitados durante la carga
-y tras un fallo de lectura. El fallo muestra el aviso indicado en la matriz r5
-y «Reintentar carga»; sólo una lectura correcta habilita los valores recibidos.
-Un JSON vacío permite los defaults actuales. Después puede modificar mensaje
-(máx. 120 caracteres), estado y colores, y guardar mediante PUT con
-`is_active`, `message`, `bg_color` y `text_color`. El éxito muestra «✓ Guardado».
-La recuperación de PUT fallido/colgado no está cubierta por esta revisión.
+Staff toggles **Activa**, edits the message (max 120 chars), and picks background/text colors (preset buttons or custom picker) on the configuración page, then clicks **Guardar cinta**. `contentService.update('promo_banner', { is_active, message, bg_color, text_color })` persists the JSON. The button cycles **Guardar → Guardando… → ✓ Guardado** (auto-resets after 3 s).
 
 ### backoffice-hero-image-upload
 
@@ -1855,15 +1516,15 @@ These flows were registered after the "incremental color image upload" feature w
 2. A confirmation prompt appears asking whether to discard the draft.
 3. Staff confirms discarding.
 4. Frontend calls `DELETE /api/peluches/{slug}/` to remove the draft from the backend.
-5. Sólo una respuesta 204 permite navegar a `/backoffice/peluches`.
+5. User is navigated to `/backoffice/peluches`.
 
 **Branching conditions:**
 
 | Condition | Behavior |
 |-----------|----------|
-| Staff dismisses the confirmation | El borrador no se elimina; la interfaz vuelve al listado sin DELETE. La ejecución dirigida r4 verifica confirmaciones aceptadas; esta rama conserva su contrato previo. |
+| Staff dismisses the confirmation | Form stays open; draft is NOT deleted |
 | No draft yet created (cancel before first color upload) | No DELETE is issued; user navigates away immediately |
-| DELETE no confirma 204: HTTP 200, 404, 500 o desconexión | Permanece en el formulario con título, categoría y fotografía; muestra «No pudimos confirmar la eliminación del borrador. Intenta de nuevo.» y permite reintentar. Sólo un 204 posterior vuelve al listado. |
+| DELETE fails | Error message shown; user may retry or stay on form |
 
 ---
 
@@ -1972,12 +1633,10 @@ Convenciones: `@flow` desde el registro y `@outcome` inline; fixtures de red con
 ### checkout-personalization-media-recovery
 
 A rejected huella/audio reference is displayed on its exact checkout line with
-**Volver a personalizar**. Recovery opens `/peluches/[slug]?cartItem=<cart_line_id>`,
+**Volver a personalizar**. Recovery opens `/peluches/[slug]?cartItem=<peluch>-<size>-<color>`,
 locks the existing product/variant/quantity and uploads the replacement. Save
 changes only personalization fields/cost and returns to checkout with the
-other cart lines intact, including siblings sharing the same product, size and
-color. The stable local identity is excluded from the order payload. Upload or
-order failure remains visible.
+other cart lines intact. Upload or order failure remains visible.
 
 ### app-peluch-audio
 
@@ -2006,67 +1665,3 @@ failure remains actionable. Denial preserves cart and hides private data.
 
 This update rechecked the changed privacy/image flows from application code;
 it preserves unrelated gaps and does not claim the whole registry was reviewed.
-
-## Flows rechecked in version 1.5.6 (2026-10-08)
-
-### Cart controls
-
-`cart-update-qty` uses the visible +/− buttons. Increment and decrement update
-the exact subtotal; decrement at one leaves the line present. Removal uses
-the separate Eliminar button. Reload preserves the changed quantity.
-`cart-multiple-products` requires exactly the two selected product titles and
-their combined subtotal. The old gaps about nonexistent quantity inputs and
-cart-item selectors are removed because the replacement specs use real controls.
-
-### Checkout pricing and pending submission
-
-Product, cart and checkout show the same nearest-even hundred-peso rounding
-as the server. A 50.100 COP product at 50 % yields a 25.000 COP deposit, which
-is also the order's amount when navigating to payment.
-`purchase-loading-state` holds a real HTTP response boundary: while pending,
-Procesando... is disabled. A 502 response shows its error, preserves the cart,
-enables submit and allows a second request. Existing success/error outcomes
-remain declared; this test covers display/failure.
-
-### Review ownership
-
-Public reviews omit the author's email. The authenticated request receives
-`is_mine` for its own review, which suppresses the review form. A guest sees
-the sign-in prompt; an authenticated visitor viewing someone else's review
-can submit and sees the moderation acknowledgement. The delivered-order
-requirement and backend duplicate protection remain in force.
-
-### backoffice-navigation
-
-Staff sees a drawer below 1024 px and a fixed 220 px sidebar at larger widths.
-The drawer opens through Abrir menú, exposes the six administrative links and
-closes after navigating to Pedidos or tapping outside. The order list must
-display the expected order and customer. Content uses the full width with a
-closed drawer, and rotation portrait → landscape → portrait preserves usable
-navigation without a residual overlay.
-
-Acceptance uses 412×915, 835×1194, 1195×835, 1440×900 and 2560×1440 plus rotation.
-This flow does not certify Escape handling, focus return or touch-target size;
-those accessibility obligations remain open outside the approved change.
-
-## Revisión dirigida — registro, checkout y compra (2026-10-11)
-
-Esta ronda revisa los tres contratos siguientes; no certifica las demás vistas.
-Conserva los outcomes y brechas anteriores de verificación y medios.
-
-| Flujo | Interacción y resultado observable | Clases revisadas | Evidencia E2E |
-|-------|-----------------------------------|------------------|---------------|
-| `auth-registration-verify` | Presentar código y contraseña elegida; enviar `email`, `code` y `new_password`; llegar a pedidos. El servidor sustituye la contraseña del pre-registro. | success; error y failure siguen requeridos | `frontend/e2e/auth/auth-verification.spec.ts` |
-| `checkout-form-validation` | Enviar carrito con dos variantes; rechazo indexado de cantidad o disponibilidad identifica la línea correcta y conserva el carrito para corregir/reintentar. Carrito vacío mantiene el envío deshabilitado. | display · error | `frontend/e2e/app/checkout.spec.ts` |
-| `purchase-complete-flow` | Inicio → Catálogo → detalle → agregar → Carrito → checkout; completar nombre, correo, celular, dirección y términos; conservar el producto y habilitar el envío. | success; errores de pedidos/pagos corresponden a sus flujos existentes | `frontend/e2e/app/complete-purchase.spec.ts` |
-
-La compra completa usa catálogo controlado y acciones obligatorias: si falta
-producto, navegación, formulario o carrito, el caso falla. Termina antes del
-pago. El rechazo de cantidad se acredita por la interacción real y el mensaje
-de la segunda línea; la verificación de contraseña atacante pertenece además
-a la API, pues un mock E2E no puede demostrar revocación de credenciales.
-
-Las declaraciones del registro se comprobaron con el audit estático, pero sus
-conteos no sustituyen ejecución en navegador. Casos antiguos condicionales de
-relleno/múltiples productos siguen fuera del crédito de esta ronda; no se
-cambian timestamps para presentar una revisión global.

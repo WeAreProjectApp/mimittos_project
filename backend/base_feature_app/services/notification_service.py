@@ -4,7 +4,6 @@ from datetime import timedelta
 from django.conf import settings
 from django.core.mail import send_mail
 from django.utils import timezone
-from django.utils.html import format_html
 
 from base_feature_app.models import Order
 from base_feature_app.services.order_access_service import OrderAccessService
@@ -13,11 +12,6 @@ from base_feature_app.utils.email_renderer import render_email_html
 logger = logging.getLogger(__name__)
 
 COOLDOWN_HOURS = 24
-
-PAYMENT_REVIEW_SITUATIONS = {
-    'duplicate_approval': 'ya estaba pagado con otra transacción',
-    'order_not_awaiting_payment': 'ya no esperaba pago',
-}
 
 
 def _can_send_automated_email(order: Order) -> bool:
@@ -37,12 +31,6 @@ def _money(value) -> str:
         return f'${value} COP'
 
 
-def _payment_summary(order: Order, *, deposit_label: str) -> tuple[str, str]:
-    """Describe the persisted payment without replacing it with the deposit quote."""
-    label = 'Pago realizado' if order.payment_mode == Order.PaymentMode.FULL else deposit_label
-    return label, _money(order.amount_paid_now)
-
-
 class NotificationService:
 
     @staticmethod
@@ -56,14 +44,13 @@ class NotificationService:
 
         frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:3000')
         tracking_url = OrderAccessService.tracking_url(order)
-        register_url = f'{frontend_url}/sign-up'
-        payment_label, payment_amount = _payment_summary(order, deposit_label='Abono pagado')
+        register_url = f'{frontend_url}/auth/register'
 
         subject = f'¡Tu pedido {order.order_number} está confirmado! 🧸'
         body = (
             f'Hola {order.customer_name},\n\n'
             f'¡Tu pago fue procesado exitosamente! Tu pedido {order.order_number} está confirmado.\n\n'
-            f'{payment_label}: {payment_amount}\n'
+            f'Abono pagado: ${order.deposit_amount:,} COP\n'
             f'Saldo contraentrega: ${order.balance_amount:,} COP\n\n'
             f'Seguimiento de tu pedido:\n{tracking_url}\n\n'
         )
@@ -93,7 +80,7 @@ class NotificationService:
             )
         details = [
             {'label': 'Número de pedido', 'value': order.order_number},
-            {'label': payment_label, 'value': payment_amount},
+            {'label': 'Abono pagado', 'value': _money(order.deposit_amount)},
             {'label': 'Saldo contraentrega', 'value': _money(order.balance_amount)},
         ]
         html = render_email_html(
@@ -102,11 +89,8 @@ class NotificationService:
             details=details,
             cta={'text': 'Ver seguimiento', 'url': tracking_url},
             footer_note=(
-                format_html(
-                    '¿Aún no tienes cuenta? <a href="{}" style="color:#D4848A;">Créala aquí</a> '
-                    'para revisar el historial completo de tus pedidos.',
-                    register_url,
-                )
+                f'¿Aún no tienes cuenta? <a href="{register_url}" style="color:#D4848A;">Créala aquí</a> '
+                f'para revisar el historial completo de tus pedidos.'
                 if not has_account else None
             ),
             preheader=f'Pedido {order.order_number} confirmado · seguimiento incluido.',
@@ -232,7 +216,6 @@ class NotificationService:
         admin_email = getattr(settings, 'ADMIN_EMAIL', '')
         if not admin_email:
             return False
-        payment_label, payment_amount = _payment_summary(order, deposit_label='Abono')
         subject = f'Nuevo pedido Peluchelandia — {order.order_number}'
         body = (
             f'Nuevo pedido recibido:\n\n'
@@ -240,7 +223,7 @@ class NotificationService:
             f'Cliente: {order.customer_name} ({order.customer_email})\n'
             f'Ciudad: {order.city}, {order.department}\n'
             f'Total: ${order.total_amount:,} COP\n'
-            f'{payment_label}: {payment_amount}\n\n'
+            f'Abono: ${order.deposit_amount:,} COP\n\n'
             f'Ingresa al panel para ver el detalle y comenzar producción.'
         )
         frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:3000')
@@ -255,7 +238,7 @@ class NotificationService:
                 {'label': 'Cliente', 'value': f'{order.customer_name} · {order.customer_email}'},
                 {'label': 'Ciudad', 'value': f'{order.city}, {order.department}'},
                 {'label': 'Total', 'value': _money(order.total_amount)},
-                {'label': payment_label, 'value': payment_amount},
+                {'label': 'Abono', 'value': _money(order.deposit_amount)},
             ],
             cta={'text': 'Abrir panel', 'url': f'{frontend_url}/backoffice/pedidos'},
             preheader=f'Nuevo pedido {order.order_number} listo para producción.',
@@ -266,46 +249,6 @@ class NotificationService:
             return True
         except Exception as exc:
             logger.error('Error sending admin notification: %s', exc)
-            return False
-
-    @staticmethod
-    def notify_payment_review(order: Order, reference: str, provider_id: str, reason: str) -> bool:
-        """Tell staff about an approved charge that the order could not absorb."""
-        admin_email = getattr(settings, 'ADMIN_EMAIL', '')
-        if not admin_email:
-            return False
-        situation = PAYMENT_REVIEW_SITUATIONS.get(reason, 'requiere revisión manual')
-        subject = f'Revisar pago Wompi — {order.order_number}'
-        body = (
-            f'Wompi aprobó la transacción {provider_id} (referencia {reference}) del pedido '
-            f'{order.order_number}, que {situation}.\n\n'
-            f'Estado actual del pedido: {order.get_status_display()}. No se modificó el pedido.\n'
-            f'Revisa el cobro en el panel de Wompi y decide si corresponde reembolsarlo '
-            f'o reactivar el pedido.'
-        )
-        frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:3000')
-        html = render_email_html(
-            heading=f'Revisar pago — {order.order_number}',
-            paragraphs=[
-                f'Wompi aprobó un cobro del pedido {order.order_number}, que {situation}.',
-                'No se modificó el pedido. Revisa el cobro en el panel de Wompi y decide '
-                'si corresponde reembolsarlo o reactivar el pedido.',
-            ],
-            details=[
-                {'label': 'Pedido', 'value': order.order_number},
-                {'label': 'Estado del pedido', 'value': order.get_status_display()},
-                {'label': 'Referencia', 'value': reference},
-                {'label': 'Transacción Wompi', 'value': provider_id},
-            ],
-            cta={'text': 'Abrir panel', 'url': f'{frontend_url}/backoffice/pedidos'},
-            preheader=f'Cobro aprobado del pedido {order.order_number} pendiente de revisión.',
-            subject=subject,
-        )
-        try:
-            send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [admin_email], html_message=html)
-            return True
-        except Exception as exc:
-            logger.warning('payment review email delivery failed (error_type=%s)', type(exc).__name__)
             return False
 
     @staticmethod

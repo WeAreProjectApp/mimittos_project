@@ -1,45 +1,60 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 
+import { setTokens } from '@/lib/services/tokens';
 import { useAuthStore } from '@/lib/stores/authStore';
 
-export default function AdminLoginPage() {
+function safeRedirectTarget(value: string | null): string {
+  if (!value || !value.startsWith('/') || value.startsWith('//')) {
+    return '/';
+  }
+  return value;
+}
+
+function AdminLoginInner() {
   const router = useRouter();
-  const mounted = useRef(false);
-  const operation = useRef<Promise<boolean> | null>(null);
-  const [error, setError] = useState(false);
+  const params = useSearchParams();
 
   useEffect(() => {
-    let active = true;
-    mounted.current = true;
-    if (!operation.current) {
-      const url = new URL(window.location.href);
-      const handoff = new URLSearchParams(url.hash.slice(1)).get('handoff');
-      // Remove both the assertion and obsolete bearer-token parameters immediately.
-      url.hash = '';
-      url.searchParams.delete('access');
-      url.searchParams.delete('refresh');
-      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
-      operation.current = handoff
-        ? useAuthStore.getState().exchangeAdminHandoff(handoff, () => mounted.current)
-        : Promise.resolve(false);
+    const access = params.get('access');
+    const refresh = params.get('refresh');
+
+    if (!access || !refresh) {
+      router.replace('/sign-in');
+      return;
     }
-    // StrictMode's second setup observes the same operation without repeating POST.
-    void operation.current.then((accepted) => {
-      if (!active) return;
-      if (accepted) router.replace('/');
-      else setError(true);
-    }).catch(() => { if (active) setError(true); });
-    return () => { active = false; mounted.current = false; };
-  }, [router]);
+
+    const redirect = safeRedirectTarget(params.get('redirect'));
+
+    const completeLogin = async () => {
+      setTokens({ access, refresh });
+      await useAuthStore.getState().restoreUser();
+      router.replace(redirect);
+    };
+
+    void completeLogin();
+  }, [params, router]);
 
   return (
-    <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', color: 'var(--gray-warm)' }}>
-      {error
-        ? <p role="alert">El enlace de acceso no es válido o ha expirado.</p>
-        : 'Iniciando sesión...'}
+    <main
+      style={{
+        minHeight: '100vh',
+        display: 'grid',
+        placeItems: 'center',
+        color: 'var(--gray-warm)',
+      }}
+    >
+      Iniciando sesión...
     </main>
+  );
+}
+
+export default function AdminLoginPage() {
+  return (
+    <Suspense fallback={<main style={{ minHeight: '100vh' }} />}>
+      <AdminLoginInner />
+    </Suspense>
   );
 }

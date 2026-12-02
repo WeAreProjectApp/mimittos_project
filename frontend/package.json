@@ -69,6 +69,6 @@
   "overrides": {
     "minimatch": "^10.2.4",
     "flatted": "^3.4.0",
-    "zod": "4.6.6"
+    "source-map-js": "1.2.2"
   }
 }

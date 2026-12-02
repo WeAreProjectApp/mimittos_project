@@ -114,9 +114,7 @@ function SignUpContent() {
     setLoading(true)
     setError('')
     try {
-      await verifyRegistration({ email: pendingEmail, code, new_password: password })
-      setPassword('')
-      setConfirmPassword('')
+      await verifyRegistration({ email: pendingEmail, code })
       router.replace('/orders')
     } catch (err: any) {
       setError(err.response?.data?.error || 'Código inválido o expirado')

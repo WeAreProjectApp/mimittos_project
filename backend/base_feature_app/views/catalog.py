@@ -1,12 +1,10 @@
 import io
 
 from django.core.files.uploadedfile import InMemoryUploadedFile
-from django.db import transaction
 from django.db.models import Min, OuterRef, Prefetch, Q, Subquery
 from PIL import Image
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import APIException, ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
@@ -40,28 +38,6 @@ def _optimize_image(file) -> InMemoryUploadedFile:
 
     name = file.name.rsplit('.', 1)[0] + '.jpg'
     return InMemoryUploadedFile(buf, 'file', name, 'image/jpeg', buf.getbuffer().nbytes, None)
-
-
-class CategoryImageSaveError(APIException):
-    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-    default_detail = 'No pudimos guardar la imagen. Los cambios no se guardaron. Intenta de nuevo.'
-
-
-def _save_category(serializer, image_file):
-    """Prepare the image before persisting any category changes."""
-    if image_file is None:
-        return serializer.save()
-    if image_file.size > _IMG_MAX_BYTES:
-        raise ValidationError({'detail': 'La imagen supera el límite de 5 MB.'})
-    try:
-        prepared_image = _optimize_image(image_file)
-    except Exception as exc:
-        raise ValidationError({'detail': 'Imagen inválida o corrupta.'}) from exc
-    try:
-        with transaction.atomic():
-            return serializer.save(image=prepared_image)
-    except Exception as exc:
-        raise CategoryImageSaveError() from exc
 
 
 @api_view(['GET', 'POST'])
@@ -189,7 +165,16 @@ def categories(request):
 
     serializer = CategorySerializer(data=request.data, context={'request': request})
     if serializer.is_valid():
-        instance = _save_category(serializer, request.FILES.get('image'))
+        instance = serializer.save()
+        image_file = request.FILES.get('image')
+        if image_file:
+            if image_file.size > _IMG_MAX_BYTES:
+                return Response({'detail': 'La imagen supera el límite de 5 MB.'}, status=status.HTTP_400_BAD_REQUEST)
+            try:
+                instance.image = _optimize_image(image_file)
+                instance.save(update_fields=['image'])
+            except Exception:
+                return Response({'detail': 'Imagen inválida o corrupta.'}, status=status.HTTP_400_BAD_REQUEST)
         return Response(CategorySerializer(instance, context={'request': request}).data, status=status.HTTP_201_CREATED)
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -224,7 +209,16 @@ def category_detail(request, category_id: int):
 
     serializer = CategorySerializer(category, data=request.data, partial=(request.method == 'PATCH'), context={'request': request})
     if serializer.is_valid():
-        instance = _save_category(serializer, request.FILES.get('image'))
+        instance = serializer.save()
+        image_file = request.FILES.get('image')
+        if image_file:
+            if image_file.size > _IMG_MAX_BYTES:
+                return Response({'detail': 'La imagen supera el límite de 5 MB.'}, status=status.HTTP_400_BAD_REQUEST)
+            try:
+                instance.image = _optimize_image(image_file)
+                instance.save(update_fields=['image'])
+            except Exception:
+                return Response({'detail': 'Imagen inválida o corrupta.'}, status=status.HTTP_400_BAD_REQUEST)
         return Response(CategorySerializer(instance, context={'request': request}).data)
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -315,13 +309,11 @@ def peluches(request):
 @api_view(['GET', 'PUT', 'PATCH', 'DELETE'])
 @permission_classes([AllowAny])
 def peluch_detail(request, slug: str):
-    is_admin = request.user.is_authenticated and request.user.is_staff
-    visible_peluches = Peluch.objects.all() if is_admin else Peluch.objects.filter(is_active=True)
     try:
-        peluch = visible_peluches.prefetch_related(
+        peluch = Peluch.objects.prefetch_related(
             'available_colors', 'size_prices__size', 'gallery__attachment_set', 'category',
             'color_images__color', 'color_images__attachment',
-        ).get(slug=slug)
+        ).get(slug=slug, is_active=True)
     except Peluch.DoesNotExist:
         return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
 

@@ -57,7 +57,6 @@ export const PURCHASE_COMPLETE_FLOW = ['@flow:purchase-complete-flow', '@module:
 export const PURCHASE_MULTIPLE_ITEMS = ['@flow:purchase-multiple-items', '@module:purchase', '@priority:P2'];
 export const PURCHASE_DISABLED_EMPTY_CART = ['@flow:purchase-disabled-empty-cart', '@module:purchase', '@priority:P2'];
 export const PURCHASE_LOADING_STATE = ['@flow:purchase-loading-state', '@module:purchase', '@priority:P3'];
-export const PURCHASE_FORM_CONTROLS_COMPACT = ['@flow:purchase-form-controls-compact', '@module:purchase', '@priority:P2'];
 
 // ── Peluch Detail (Personalization) ──
 export const PELUCH_DETAIL_SIZE_COLOR = ['@flow:peluch-detail-size-color-selection', '@module:catalog', '@priority:P2'];
@@ -83,10 +82,8 @@ export const APP_DASHBOARD_ACCESS = ['@flow:app-dashboard-access', '@module:app'
 
 // ── Backoffice ──
 export const BACKOFFICE_LOGIN = ['@flow:backoffice-login', '@module:backoffice', '@priority:P2'];
-export const BACKOFFICE_NAVIGATION = ['@flow:backoffice-navigation', '@module:backoffice', '@priority:P3'];
 export const BACKOFFICE_DASHBOARD_DISPLAY = ['@flow:backoffice-dashboard-display', '@module:backoffice', '@priority:P2'];
 export const BACKOFFICE_ORDER_MANAGEMENT = ['@flow:backoffice-order-management', '@module:backoffice', '@priority:P2'];
-export const BACKOFFICE_ORDER_DETAIL = ['@flow:backoffice-order-detail', '@module:backoffice', '@priority:P2'];
 
 // ── Payment ──
 export const PAYMENT_PAGE_DISPLAY = ['@flow:payment-page-display', '@module:payment', '@priority:P1'];

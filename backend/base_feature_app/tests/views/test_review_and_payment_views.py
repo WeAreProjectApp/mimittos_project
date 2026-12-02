@@ -4,7 +4,7 @@
 
 import hashlib
 import json
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from django.test import override_settings
@@ -15,14 +15,11 @@ from base_feature_app.models import (
     Category,
     GlobalColor,
     Order,
-    OrderStatusHistory,
     Peluch,
     Review,
     WompiTransaction,
 )
 from base_feature_app.services.order_access_service import OrderAccessService
-from base_feature_app.services.order_service import OrderService
-from base_feature_app.services.wompi_service import WompiService
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -183,31 +180,6 @@ def test_reviews_list_returns_approved_reviews(api_client, peluch, approved_revi
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(('viewer', 'expected_is_mine'), [
-    ('anonymous', False), ('owner', True), ('other', False),
-])
-def test_reviews_list_uses_private_ownership_flag(api_client, peluch, approved_review, existing_user, viewer, expected_is_mine):
-    """Reveal only whether the current reader owns the public review."""
-    from django.contrib.auth import get_user_model
-
-    other = get_user_model().objects.create_user(email='other-reviewer@example.com', password='pass')
-    api_client.force_authenticate(user={'anonymous': None, 'owner': existing_user, 'other': other}[viewer])
-
-    response = api_client.get(f'/api/peluches/{peluch.slug}/reviews/')
-
-    assert response.status_code == 200
-    assert response.json() == [{
-        'id': approved_review.pk,
-        'is_mine': expected_is_mine,
-        'user_name': 'user',
-        'rating': 5,
-        'comment': 'Excelente peluche',
-        'created_at': approved_review.created_at.isoformat().replace('+00:00', 'Z'),
-    }]
-    assert existing_user.email not in response.content.decode()
-
-
-@pytest.mark.django_db
 def test_reviews_list_excludes_unapproved_reviews(api_client, peluch, pending_review):
     response = api_client.get(f'/api/peluches/{peluch.slug}/reviews/')
     assert response.status_code == 200
@@ -230,8 +202,6 @@ def test_create_review_returns_201_for_authenticated_user(auth_client, peluch, d
     response = auth_client.post(f'/api/peluches/{peluch.slug}/reviews/', payload)
     assert response.status_code == 201
     assert Review.objects.filter(peluch=peluch, rating=5).exists()
-    assert response.data['is_mine'] is True
-    assert 'user_email' not in response.data
 
 
 @pytest.mark.django_db
@@ -286,8 +256,6 @@ def test_approve_review_sets_is_approved(admin_client, pending_review):
     assert response.status_code == 200
     pending_review.refresh_from_db()
     assert pending_review.is_approved is True
-    assert response.data['is_mine'] is False
-    assert 'user_email' not in response.data
 
 
 @pytest.mark.django_db
@@ -381,132 +349,6 @@ def test_wompi_webhook_returns_400_for_invalid_json(api_client):
     assert response.status_code == 400
 
 
-@pytest.mark.django_db
-@override_settings(WOMPI_EVENTS_SECRET='test_secret', ADMIN_EMAIL='admin@example.com')
-def test_signed_webhook_repetition_confirms_once(api_client, wompi_tx, mailoutbox, django_capture_on_commit_callbacks):
-    Order.objects.filter(pk=wompi_tx.order_id).update(status=Order.Status.PENDING_PAYMENT)
-    event = _make_wompi_event('test_secret', reference=wompi_tx.reference)
-
-    with django_capture_on_commit_callbacks(execute=True):
-        first = api_client.post('/api/payment/wompi/webhook/', data=json.dumps(event), content_type='application/json')
-        repeated = api_client.post('/api/payment/wompi/webhook/', data=json.dumps(event), content_type='application/json')
-
-    assert first.status_code == 200
-    assert repeated.status_code == 200
-    wompi_tx.refresh_from_db()
-    assert wompi_tx.status == WompiTransaction.Status.APPROVED
-    assert wompi_tx.order.status == Order.Status.PAYMENT_CONFIRMED
-    history = OrderStatusHistory.objects.get(order_id=wompi_tx.order_id)
-    assert history.previous_status == Order.Status.PENDING_PAYMENT
-    assert history.new_status == Order.Status.PAYMENT_CONFIRMED
-    assert len(mailoutbox) == 2
-
-
-@pytest.mark.django_db
-def test_check_payment_retains_a_concurrent_webhook_approval(api_client, wompi_tx):
-    Order.objects.filter(pk=wompi_tx.order_id).update(status=Order.Status.PENDING_PAYMENT)
-    wompi_tx.wompi_id = 'current-id'
-    wompi_tx.save(update_fields=['wompi_id'])
-    approved_event = _make_wompi_event('test', reference=wompi_tx.reference, tx_id='current-id')
-
-    def provider_reply(*args, **kwargs):
-        WompiService.process_event(approved_event)
-        response = MagicMock()
-        response.json.return_value = {'data': {'id': 'current-id', 'status': 'DECLINED'}}
-        return response
-
-    with patch('base_feature_app.services.wompi_service.requests.get', side_effect=provider_reply):
-        response = api_client.get(f'/api/payment/check/{wompi_tx.order.order_number}/')
-
-    assert response.status_code == 200
-    assert response.data['status'] == WompiTransaction.Status.APPROVED
-    assert response.data['order_status'] == Order.Status.PAYMENT_CONFIRMED
-    assert OrderStatusHistory.objects.filter(order_id=wompi_tx.order_id).count() == 1
-
-
-@pytest.mark.django_db
-def test_check_payment_preserves_concurrent_administrative_progress(api_client, wompi_tx):
-    Order.objects.filter(pk=wompi_tx.order_id).update(status=Order.Status.PENDING_PAYMENT)
-    wompi_tx.wompi_id = 'current-id'
-    wompi_tx.save(update_fields=['wompi_id'])
-
-    def provider_reply(*args, **kwargs):
-        OrderService.update_status(wompi_tx.order, Order.Status.IN_PRODUCTION)
-        response = MagicMock()
-        response.json.return_value = {'data': {'id': 'current-id', 'status': 'APPROVED'}}
-        return response
-
-    with patch('base_feature_app.services.wompi_service.requests.get', side_effect=provider_reply):
-        response = api_client.get(f'/api/payment/check/{wompi_tx.order.order_number}/')
-
-    assert response.status_code == 200
-    assert response.data['status'] == WompiTransaction.Status.APPROVED
-    assert response.data['order_status'] == Order.Status.IN_PRODUCTION
-    assert not OrderStatusHistory.objects.filter(order_id=wompi_tx.order_id, new_status=Order.Status.PAYMENT_CONFIRMED).exists()
-
-
-def _card_retry_payload(tx):
-    return {
-        'order_number': tx.order.order_number, 'method': 'CARD', 'card_token': 'synthetic-card',
-        'acceptance_token': 'synthetic-acceptance', 'acceptance_personal_auth_token': 'synthetic-auth',
-    }
-
-
-@pytest.mark.django_db
-@override_settings(WOMPI_EVENTS_SECRET='test_secret', ADMIN_EMAIL='admin@example.com')
-def test_retry_webhook_before_response_confirms_payment(api_client, wompi_tx, mailoutbox, django_capture_on_commit_callbacks):
-    Order.objects.filter(pk=wompi_tx.order_id).update(status=Order.Status.PENDING_PAYMENT)
-    WompiTransaction.objects.filter(pk=wompi_tx.pk).update(wompi_id='attempt-a', status=WompiTransaction.Status.DECLINED)
-    event = _make_wompi_event('test_secret', reference=wompi_tx.reference, tx_id='attempt-b')
-
-    def provider_reply(*args, **kwargs):
-        delivered = api_client.post('/api/payment/wompi/webhook/', data=json.dumps(event), content_type='application/json')
-        assert delivered.status_code == 200
-        response = MagicMock(status_code=201)
-        response.json.return_value = {'data': {'id': 'attempt-b', 'status': 'PENDING', 'payment_method_type': 'CARD'}}
-        return response
-
-    with django_capture_on_commit_callbacks(execute=True):
-        with patch('base_feature_app.services.wompi_service.requests.post', side_effect=provider_reply):
-            response = api_client.post('/api/payment/process/', _card_retry_payload(wompi_tx), format='json')
-
-    assert response.status_code == 200
-    assert response.data['status'] == 'APPROVED'
-    wompi_tx.refresh_from_db()
-    assert wompi_tx.wompi_id == 'attempt-b'
-    assert wompi_tx.status == WompiTransaction.Status.APPROVED
-    assert wompi_tx.order.status == Order.Status.PAYMENT_CONFIRMED
-    assert wompi_tx.order.status_history.count() == 1
-    assert len(mailoutbox) == 2
-
-
-@pytest.mark.django_db
-@override_settings(WOMPI_EVENTS_SECRET='test_secret', ADMIN_EMAIL='admin@example.com')
-def test_prior_attempt_approval_confirms_the_reference(api_client, wompi_tx, mailoutbox, django_capture_on_commit_callbacks):
-    Order.objects.filter(pk=wompi_tx.order_id).update(status=Order.Status.PENDING_PAYMENT)
-    WompiTransaction.objects.filter(pk=wompi_tx.pk).update(wompi_id='attempt-a', status=WompiTransaction.Status.DECLINED)
-    provider = MagicMock(status_code=201)
-    provider.json.return_value = {'data': {'id': 'attempt-b', 'status': 'PENDING', 'payment_method_type': 'CARD'}}
-    event = _make_wompi_event('test_secret', reference=wompi_tx.reference, tx_id='attempt-a')
-
-    with django_capture_on_commit_callbacks(execute=True):
-        with patch('base_feature_app.services.wompi_service.requests.post', return_value=provider):
-            retry = api_client.post('/api/payment/process/', _card_retry_payload(wompi_tx), format='json')
-        wompi_tx.refresh_from_db()
-        assert retry.status_code == 200
-        assert wompi_tx.wompi_id == 'attempt-b'
-        assert wompi_tx.status == WompiTransaction.Status.PENDING
-        delivered = api_client.post('/api/payment/wompi/webhook/', data=json.dumps(event), content_type='application/json')
-
-    assert delivered.status_code == 200
-    wompi_tx.refresh_from_db()
-    assert wompi_tx.wompi_id == 'attempt-a'
-    assert wompi_tx.status == WompiTransaction.Status.APPROVED
-    assert wompi_tx.order.status == Order.Status.PAYMENT_CONFIRMED
-    assert wompi_tx.order.status_history.count() == 1
-    assert len(mailoutbox) == 2
-
-
 # ---------------------------------------------------------------------------
 # GET /api/payment/status/<reference>/ — payment status
 # ---------------------------------------------------------------------------
@@ -531,17 +373,10 @@ def test_payment_status_hides_nonexistent_reference_without_capability(api_clien
 # POST /api/payment/process/ — PSE persona jurídica requiere NIT
 # ---------------------------------------------------------------------------
 
-@pytest.fixture
-def payable_tx(wompi_tx):
-    """Only an order still awaiting payment reaches the method validation."""
-    Order.objects.filter(pk=wompi_tx.order_id).update(status=Order.Status.PENDING_PAYMENT)
-    return wompi_tx
-
-
 @pytest.mark.django_db
-def test_process_payment_pse_rejects_legal_entity_without_nit(api_client, payable_tx):
+def test_process_payment_pse_rejects_legal_entity_without_nit(api_client, wompi_tx):
     response = api_client.post('/api/payment/process/', {
-        'order_number': payable_tx.order.order_number,
+        'order_number': wompi_tx.order.order_number,
         'method': 'PSE',
         'bank_code': '1007',
         'user_type': 1,
@@ -556,10 +391,10 @@ def test_process_payment_pse_rejects_legal_entity_without_nit(api_client, payabl
 
 @pytest.mark.django_db
 @patch('base_feature_app.views.payment_views.WompiService.process_transaction')
-def test_process_payment_pse_accepts_legal_entity_with_nit(mock_process, api_client, payable_tx):
+def test_process_payment_pse_accepts_legal_entity_with_nit(mock_process, api_client, wompi_tx):
     mock_process.return_value = {'status': 'PENDING', 'redirect_url': '', 'wompi_id': 'x', 'status_message': ''}
     response = api_client.post('/api/payment/process/', {
-        'order_number': payable_tx.order.order_number,
+        'order_number': wompi_tx.order.order_number,
         'method': 'PSE',
         'bank_code': '1007',
         'user_type': 1,

@@ -1,25 +1,18 @@
 # ruff: noqa: D100, D103
 
 import io
-import re
 import threading
-import wave
 from unittest.mock import patch
 
 import pytest
 from django.core import signing
-from django.core.exceptions import ValidationError
 from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import InMemoryUploadedFile, SimpleUploadedFile
 from django.db import close_old_connections, connection
-from django.test import override_settings
-from django.test.client import encode_multipart
-from freezegun import freeze_time
 from PIL import Image as PILImage
 from rest_framework.test import APIClient
 
 from base_feature_app.models import PersonalizationMedia, SiteContent
-from base_feature_app.services.media_service import MediaOptimizationService
 from base_feature_app.utils.media_access import MEDIA_ACCESS_SALT
 
 # ---------------------------------------------------------------------------
@@ -75,84 +68,6 @@ def hero_storage(tmp_path):
 def test_upload_media_returns_400_when_no_file_sent(api_client):
     response = api_client.post('/api/media/upload/', {'media_type': 'huella_image'})
     assert response.status_code == 400
-
-
-@pytest.mark.django_db
-def test_upload_media_rejects_missing_file_with_separator_heavy_header(api_client, tmp_path):
-    """An oversized media type is refused before parsing and leaves stored media untouched."""
-    content_type = 'multipart/form-data; boundary=r2; padding="' + ';' * 8000 + '"'
-    body = encode_multipart('r2', {'media_type': 'huella_image'})
-
-    with override_settings(MEDIA_ROOT=str(tmp_path)):
-        existing = PersonalizationMedia.objects.create(
-            media_type=PersonalizationMedia.MediaType.HUELLA_IMAGE,
-            file=SimpleUploadedFile('existing.jpg', b'existing-file'),
-            file_size_kb=1,
-        )
-        original_name = existing.file.name
-        original_paths = sorted(path.relative_to(tmp_path) for path in tmp_path.rglob('*'))
-
-        response = api_client.generic(
-            'POST', '/api/media/upload/', data=body, content_type=content_type,
-        )
-
-        # DRF >= 3.18.2 refuses request media types over 256 characters before any parser runs.
-        assert response.status_code == 415
-        assert response.data['detail'].code == 'unsupported_media_type'
-        assert PersonalizationMedia.objects.count() == 1
-        existing.refresh_from_db()
-        assert existing.file.name == original_name
-        with existing.file.open('rb') as saved:
-            assert saved.read() == b'existing-file'
-        assert sorted(path.relative_to(tmp_path) for path in tmp_path.rglob('*')) == original_paths
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(('content_type', 'filename'), [
-    pytest.param('multipart/form-data; boundary=r2', 'huella.jpg', id='ordinary-boundary'),
-    pytest.param('multipart/form-data; boundary="r2"', 'huella.jpg', id='quoted-boundary'),
-    pytest.param('multipart/form-data; boundary=r2', 'huella-niña-🐻.jpg', id='unicode-filename'),
-])
-def test_upload_media_accepts_raw_multipart_image(api_client, tmp_path, content_type, filename):
-    """Real uploads remain usable across header parsing and filename variants."""
-    body = encode_multipart('r2', {
-        'file': _make_real_image_upload(filename),
-        'media_type': 'huella_image',
-    })
-
-    with override_settings(MEDIA_ROOT=str(tmp_path)):
-        response = api_client.generic(
-            'POST', '/api/media/upload/', data=body, content_type=content_type,
-        )
-
-        assert response.status_code == 201
-        media = PersonalizationMedia.objects.get(pk=response.data['media_id'])
-        with media.file.open('rb') as saved:
-            image = PILImage.open(saved)
-            image.load()
-            assert image.format == 'JPEG'
-            assert image.size == (60, 40)
-        assert signing.loads(response.data['media_token'], salt=MEDIA_ACCESS_SALT) == {
-            'media_id': media.pk,
-            'media_type': PersonalizationMedia.MediaType.HUELLA_IMAGE,
-        }
-        assert response.data['file_url'] == f'http://testserver/media/{media.file.name}'
-        assert PersonalizationMedia.objects.count() == 1
-
-
-@pytest.mark.django_db
-def test_upload_media_rejects_invalid_image_bytes(api_client, tmp_path):
-    upload = SimpleUploadedFile('invalid.jpg', b'not-an-image', content_type='image/jpeg')
-
-    with override_settings(MEDIA_ROOT=str(tmp_path)):
-        response = api_client.post(
-            '/api/media/upload/', {'file': upload, 'media_type': 'huella_image'}, format='multipart',
-        )
-
-    assert response.status_code == 400
-    assert response.data == {'detail': 'El archivo no es una imagen válida.'}
-    assert PersonalizationMedia.objects.count() == 0
-    assert list(tmp_path.rglob('*')) == []
 
 
 @pytest.mark.django_db
@@ -243,115 +158,6 @@ def test_upload_media_audio_returns_201_with_duration(mock_optimize, api_client)
         'media_id': response.data['media_id'],
         'media_type': PersonalizationMedia.MediaType.AUDIO,
     }
-
-
-# ---------------------------------------------------------------------------
-# POST /api/media/upload/ — size ceiling and unguessable stored names
-# ---------------------------------------------------------------------------
-
-ONE_MB = 1024 * 1024
-RANDOM_HEX = re.compile(r'[0-9a-f]{32}')
-
-
-def _image_upload(name='huella.jpg', size=0):
-    """Real JPEG; bytes after its end marker are ignored by decoders, so padding keeps it valid."""
-    buf = io.BytesIO()
-    PILImage.new('RGB', (40, 40), (90, 140, 200)).save(buf, format='JPEG')
-    data = buf.getvalue()
-    return SimpleUploadedFile(name, data + b'\0' * max(size - len(data), 0), content_type='image/jpeg')
-
-
-def _wav_upload(name='nota-de-voz.wav', seconds=1):
-    """Real 8 kHz mono WAV: 16 000 bytes per second of silence."""
-    buf = io.BytesIO()
-    with wave.open(buf, 'wb') as wav:
-        wav.setnchannels(1)
-        wav.setsampwidth(2)
-        wav.setframerate(8000)
-        wav.writeframes(b'\0\0' * 8000 * seconds)
-    return SimpleUploadedFile(name, buf.getvalue(), content_type='audio/wav')
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(('media_type', 'limit_setting', 'make_upload'), [
-    ('huella_image', 'MAX_UPLOAD_IMAGE_MB', lambda: _image_upload(size=ONE_MB + 1)),
-    ('audio', 'MAX_UPLOAD_AUDIO_MB', lambda: _wav_upload(seconds=66)),
-])
-def test_upload_media_rejects_file_over_size_limit(api_client, tmp_path, media_type, limit_setting, make_upload):
-    """Falla si un archivo por encima del tope configurado se procesa o deja una fila."""
-    upload = make_upload()
-
-    with override_settings(MEDIA_ROOT=str(tmp_path), **{limit_setting: 1}):
-        response = api_client.post(
-            '/api/media/upload/', {'file': upload, 'media_type': media_type}, format='multipart',
-        )
-
-    assert response.status_code == 400
-    assert response.data['detail'] == 'El archivo supera el tamaño máximo de 1 MB.'
-    assert PersonalizationMedia.objects.count() == 0
-
-
-@pytest.mark.django_db
-def test_upload_media_accepts_image_at_size_limit(api_client, tmp_path):
-    """Falla si el tope rechaza un archivo que mide exactamente el máximo permitido."""
-    upload = _image_upload(size=ONE_MB)
-
-    with override_settings(MEDIA_ROOT=str(tmp_path), MAX_UPLOAD_IMAGE_MB=1):
-        response = api_client.post(
-            '/api/media/upload/', {'file': upload, 'media_type': 'huella_image'}, format='multipart',
-        )
-
-    assert response.status_code == 201
-    assert PersonalizationMedia.objects.count() == 1
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize(('media_type', 'optimizer', 'make_upload', 'message'), [
-    ('huella_image', 'optimize_image', lambda: _image_upload(), 'La imagen tiene demasiados píxeles.'),
-    ('audio', 'optimize_audio', lambda: _wav_upload(), 'No se pudo procesar el archivo de audio.'),
-])
-def test_upload_media_returns_plain_validation_message(
-    api_client, tmp_path, media_type, optimizer, make_upload, message,
-):
-    """Falla si el 400 muestra al cliente la representación con corchetes del ValidationError."""
-    upload = make_upload()
-
-    with override_settings(MEDIA_ROOT=str(tmp_path)), patch.object(
-        MediaOptimizationService, optimizer, side_effect=ValidationError(message),
-    ):
-        response = api_client.post(
-            '/api/media/upload/', {'file': upload, 'media_type': media_type}, format='multipart',
-        )
-
-    assert response.status_code == 400
-    assert response.data['detail'] == message
-    assert PersonalizationMedia.objects.count() == 0
-
-
-@pytest.mark.django_db
-@freeze_time('2026-10-09 12:00:00')
-@pytest.mark.parametrize(('media_type', 'make_upload', 'extension'), [
-    ('huella_image', lambda: _image_upload('image.jpg'), '.jpg'),
-    ('audio', lambda: _wav_upload('image.wav'), '.mp3'),
-])
-def test_upload_media_stores_file_under_random_name(api_client, tmp_path, media_type, make_upload, extension):
-    """Falla si el nombre elegido por el cliente vuelve predecible la URL pública del archivo."""
-    first_upload, second_upload = make_upload(), make_upload()
-
-    with override_settings(MEDIA_ROOT=str(tmp_path)):
-        first = api_client.post(
-            '/api/media/upload/', {'file': first_upload, 'media_type': media_type}, format='multipart',
-        )
-        second = api_client.post(
-            '/api/media/upload/', {'file': second_upload, 'media_type': media_type}, format='multipart',
-        )
-
-    first_name, second_name = PersonalizationMedia.objects.order_by('pk').values_list('file', flat=True)
-    assert (first.status_code, second.status_code) == (201, 201)
-    assert RANDOM_HEX.sub('<hex>', first_name) == f'personalizations/2026/10/<hex>{extension}'
-    assert RANDOM_HEX.sub('<hex>', second_name) == f'personalizations/2026/10/<hex>{extension}'
-    assert first_name != second_name
-    assert first.data['file_url'] == f'http://testserver/media/{first_name}'
 
 
 # ---------------------------------------------------------------------------

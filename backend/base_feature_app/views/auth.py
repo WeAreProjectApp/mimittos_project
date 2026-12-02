@@ -3,38 +3,26 @@ Authentication views for user sign up, sign in, and password management.
 """
 import logging
 
-from django.contrib.auth import get_user_model
-from django.contrib.auth.hashers import check_password, make_password
-from django.db import transaction
-from rest_framework import status
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.response import Response
+from rest_framework import status
+from django.contrib.auth.hashers import check_password, make_password
+from django.contrib.auth import get_user_model
+from django.db import transaction
 
 from base_feature_app.authentication import user_authentication_rule
-from base_feature_app.services.admin_login_service import AdminLoginService, InvalidAdminLoginHandoff
 from base_feature_app.models import PasswordCode
-from base_feature_app.models.password_code import PasswordCodeAttemptBudget
 from base_feature_app.utils.auth_utils import (
     generate_auth_tokens,
     send_password_reset_code,
-    send_verification_code,
+    send_verification_code
 )
 from base_feature_app.views.captcha_views import verify_recaptcha
 
 User = get_user_model()
 
 logger = logging.getLogger(__name__)
-
-CODE_LIMIT_ERROR = {
-    'error': 'Has alcanzado el límite de intentos o envíos. Inténtalo de nuevo más tarde.',
-}
-REGISTRATION_EMAIL_ERROR = {
-    'error': (
-        'No pudimos confirmar el envío del código. Tu cuenta sigue pendiente de verificación. '
-        'Espera al menos un minuto antes de volver a intentarlo.'
-    ),
-}
 
 
 @api_view(['POST'])
@@ -70,10 +58,7 @@ def sign_up(request):
             password_code = PasswordCode.generate_code(
                 existing, purpose=PasswordCode.Purpose.REGISTRATION,
             )
-            if password_code is None:
-                return Response(CODE_LIMIT_ERROR, status=status.HTTP_429_TOO_MANY_REQUESTS)
-            if not send_verification_code(email, password_code.code):
-                return Response(REGISTRATION_EMAIL_ERROR, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+            send_verification_code(email, password_code.code)
             return Response(
                 {'detail': 'Ya existe una cuenta pendiente de verificación. Te reenviamos el código a tu correo.', 'email': email},
                 status=status.HTTP_200_OK
@@ -95,10 +80,7 @@ def sign_up(request):
     password_code = PasswordCode.generate_code(
         user, purpose=PasswordCode.Purpose.REGISTRATION,
     )
-    if password_code is None:
-        return Response(CODE_LIMIT_ERROR, status=status.HTTP_429_TOO_MANY_REQUESTS)
-    if not send_verification_code(email, password_code.code):
-        return Response(REGISTRATION_EMAIL_ERROR, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+    send_verification_code(email, password_code.code)
 
     return Response(
         {'detail': 'Cuenta creada. Te enviamos un código de verificación a tu correo.', 'email': email},
@@ -111,20 +93,11 @@ def sign_up(request):
 def verify_registration(request):
     email = request.data.get('email', '').strip().lower()
     code = request.data.get('code', '').strip()
-    new_password = request.data.get('new_password')
 
     if not email or not code:
         return Response(
             {'error': 'El correo y el código son obligatorios'},
             status=status.HTTP_400_BAD_REQUEST
-        )
-
-    # The person proving email ownership chooses the credential. A password
-    # supplied before verification may belong to someone who preregistered it.
-    if not isinstance(new_password, str) or len(new_password) < 8:
-        return Response(
-            {'error': 'La contraseña debe tener al menos 8 caracteres'},
-            status=status.HTTP_400_BAD_REQUEST,
         )
 
     with transaction.atomic():
@@ -142,23 +115,17 @@ def verify_registration(request):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        budget = PasswordCodeAttemptBudget.lock_for_user(user, PasswordCode.Purpose.REGISTRATION)
-        if not budget.can_verify():
-            return Response(CODE_LIMIT_ERROR, status=status.HTTP_429_TOO_MANY_REQUESTS)
-
         password_code = user.password_codes.select_for_update().filter(
             code=code, used=False, purpose=PasswordCode.Purpose.REGISTRATION,
         ).first()
         if not password_code or not password_code.is_valid():
-            budget.record_failure()
             return Response(
                 {'error': 'El código es inválido o ha expirado'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        user.set_password(new_password)
         user.email_verified = True
-        user.save(update_fields=['password', 'email_verified'])
+        user.save(update_fields=['email_verified'])
 
         password_code.used = True
         password_code.save(update_fields=['used'])
@@ -192,8 +159,6 @@ def resend_verification(request):
     password_code = PasswordCode.generate_code(
         user, purpose=PasswordCode.Purpose.REGISTRATION,
     )
-    if password_code is None:
-        return Response(CODE_LIMIT_ERROR, status=status.HTTP_429_TOO_MANY_REQUESTS)
     send_verification_code(email, password_code.code)
 
     return Response(
@@ -271,8 +236,6 @@ def send_passcode(request):
         )
 
     password_code = PasswordCode.generate_code(user)
-    if password_code is None:
-        return Response(CODE_LIMIT_ERROR, status=status.HTTP_429_TOO_MANY_REQUESTS)
     success = send_password_reset_code(user, password_code.code)
 
     if not success:
@@ -315,16 +278,11 @@ def verify_passcode_and_reset_password(request):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        budget = PasswordCodeAttemptBudget.lock_for_user(user, PasswordCode.Purpose.PASSWORD_RESET)
-        if not budget.can_verify():
-            return Response(CODE_LIMIT_ERROR, status=status.HTTP_429_TOO_MANY_REQUESTS)
-
         try:
             password_code = user.password_codes.select_for_update().filter(
                 code=code, used=False, purpose=PasswordCode.Purpose.PASSWORD_RESET,
             ).first()
             if not password_code or not password_code.is_valid():
-                budget.record_failure()
                 return Response(
                     {'error': 'El código es inválido o ha expirado'},
                     status=status.HTTP_400_BAD_REQUEST,
@@ -399,18 +357,3 @@ def validate_token(request):
             'is_staff': user.is_staff,
         }
     }, status=status.HTTP_200_OK)
-
-
-@api_view(['POST'])
-@authentication_classes([])
-@permission_classes([AllowAny])
-def admin_login_handoff(request):
-    handoff = request.data.get('handoff') if isinstance(request.data, dict) else None
-    error = {'detail': 'El enlace de acceso no es válido o ha expirado.'}
-    if not isinstance(handoff, str) or not handoff:
-        return Response(error, status=status.HTTP_400_BAD_REQUEST, headers={'Cache-Control': 'no-store'})
-    try:
-        tokens = AdminLoginService.redeem_handoff(handoff)
-    except InvalidAdminLoginHandoff:
-        return Response(error, status=status.HTTP_403_FORBIDDEN, headers={'Cache-Control': 'no-store'})
-    return Response(tokens, headers={'Cache-Control': 'no-store'})
