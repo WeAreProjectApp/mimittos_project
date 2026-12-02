@@ -2,16 +2,16 @@
 
 import Image from 'next/image'
 import Link from 'next/link'
-import { useParams, useRouter, useSearchParams } from 'next/navigation'
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { useParams, useRouter } from 'next/navigation'
+import { useEffect, useRef, useState } from 'react'
 
 import { mediaService } from '@/lib/services/mediaService'
 import { peluchService } from '@/lib/services/peluchService'
 import { useAuthStore } from '@/lib/stores/authStore'
-import { describeCartPersonalization, useCartStore } from '@/lib/stores/cartStore'
+import { useCartStore } from '@/lib/stores/cartStore'
 import { usePageView } from '@/lib/hooks/usePageView'
 import { computeDeposit } from '@/lib/utils/pricing'
-import type { CartItem, CartLine, PeluchDetail, PeluchSizePrice, Review } from '@/lib/types'
+import type { CartItem, PeluchDetail, PeluchSizePrice, Review } from '@/lib/types'
 
 const BADGE_LABELS: Record<string, string> = {
   bestseller: 'Más vendido',
@@ -70,17 +70,12 @@ function flattenSpecs(s: unknown): Array<[string, string]> {
 }
 
 export default function PeluchDetailPage() {
-  return <Suspense fallback={<main>Cargando...</main>}><PeluchDetailContent /></Suspense>
-}
-
-function PeluchDetailContent() {
   const { slug } = useParams() as { slug: string }
   const router = useRouter()
-  const recoveryKey = useSearchParams().get('cartItem')
   const addToCart = useCartStore((s) => s.addToCart)
   const updatePersonalization = useCartStore((s) => s.updatePersonalization)
   const cartItems = useCartStore((s) => s.items)
-  const { isAuthenticated } = useAuthStore()
+  const { isAuthenticated, user } = useAuthStore()
 
   usePageView(slug)
 
@@ -103,16 +98,7 @@ function PeluchDetailContent() {
   const [activeTab, setActiveTab] = useState(0)
   const [activeImg, setActiveImg] = useState(0)
   const [addedToast, setAddedToast] = useState(false)
-  const [editingItem, setEditingItem] = useState<CartLine | null>(null)
-
-  const [recoveryError, setRecoveryError] = useState('')
-  const recoveryCandidates = useMemo(() => recoveryKey === null ? [] : cartItems.filter((line) =>
-    line.peluch_slug === slug && (line.cart_line_id === recoveryKey ||
-      `${line.peluch_id}-${line.size_id}-${line.color_id}` === recoveryKey)
-  ), [cartItems, slug, recoveryKey])
-  const missingRecovery = recoveryKey !== null && recoveryCandidates.length === 0
-  const ambiguousRecovery = recoveryCandidates.length > 1
-  const recoveryBlocked = missingRecovery || ambiguousRecovery || !!recoveryError
+  const [editingItem, setEditingItem] = useState<CartItem | null>(null)
 
   // Huella
   const [huellaType, setHuellaType] = useState<'name' | 'date' | 'letter' | 'image'>('name')
@@ -151,19 +137,17 @@ function PeluchDetailContent() {
 
   useEffect(() => {
     if (!peluch) return
-    setEditingItem(null)
-    setRecoveryError('')
-    const item = recoveryCandidates.length === 1 ? recoveryCandidates[0] : null
+    const itemKey = new URLSearchParams(window.location.search).get('cartItem')
+    const item = cartItems.find((line) =>
+      line.peluch_slug === slug && `${line.peluch_id}-${line.size_id}-${line.color_id}` === itemKey
+    )
     if (!item) return
     const sizes = peluch.size_prices
       .filter((sp) => sp.is_available)
       .sort((a, b) => parseInt(a.size.cm, 10) - parseInt(b.size.cm, 10))
     const sizeIndex = sizes.findIndex((sp) => sp.size.id === item.size_id)
     const colorIndex = peluch.available_colors.findIndex((color) => color.id === item.color_id)
-    if (sizeIndex < 0 || colorIndex < 0) {
-      setRecoveryError('Este producto ya no está en tu carrito. Vuelve al carrito para continuar.')
-      return
-    }
+    if (sizeIndex < 0 || colorIndex < 0) return
     setEditingItem(item)
     setActiveSizeIdx(sizeIndex)
     setActiveColorIdx(colorIndex)
@@ -175,9 +159,7 @@ function PeluchDetailContent() {
     setCorazonPhrase(item.has_corazon ? item.corazon_phrase : '')
     setAudioMediaId(item.has_audio ? item.audio_media_id : null)
     setAudioMediaToken(item.has_audio ? item.audio_media_token ?? null : null)
-    setAudioFileName('')
-    setAudioMeta(null)
-  }, [peluch, recoveryCandidates])
+  }, [peluch, slug, cartItems])
 
   if (loading) {
     return (
@@ -281,7 +263,7 @@ function PeluchDetailContent() {
   }
 
   function handleAdd() {
-    if (!peluch || !activeSizePrice || !activeColor || recoveryBlocked || (recoveryKey !== null && !editingItem)) return
+    if (!peluch || !activeSizePrice || !activeColor) return
 
     const cartItem: CartItem = {
       peluch_id: peluch.id,
@@ -313,10 +295,7 @@ function PeluchDetailContent() {
     }
 
     if (editingItem) {
-      if (!updatePersonalization(editingItem.cart_line_id, cartItem)) {
-        setRecoveryError('Este producto ya no está en tu carrito. Vuelve al carrito para continuar.')
-        return
-      }
+      updatePersonalization(cartItem)
       router.push('/checkout')
       return
     }
@@ -360,19 +339,6 @@ function PeluchDetailContent() {
       </div>
 
       {/* Product wrap */}
-      {(missingRecovery || recoveryError) && <div role="alert" className="mx-auto px-4 sm:px-8 lg:px-10 py-4" style={{ maxWidth: 1360 }}>
-        <p>Este producto ya no está en tu carrito. Vuelve al carrito para continuar.</p>
-        <Link href="/cart">Volver al carrito</Link>
-      </div>}
-      {ambiguousRecovery && <section className="mx-auto px-4 sm:px-8 lg:px-10 py-4" style={{ maxWidth: 1360 }}>
-        <p role="alert">Este enlace corresponde a varios peluches del carrito. Elige el que quieres volver a personalizar.</p>
-        {recoveryCandidates.map((line, index) => <Link key={line.cart_line_id}
-          href={`/peluches/${encodeURIComponent(slug)}?cartItem=${encodeURIComponent(line.cart_line_id)}`}
-          style={{ display: 'block', marginTop: 12, overflowWrap: 'anywhere' }}>
-          Personalizar peluche {index + 1}: {describeCartPersonalization(line).join(' · ') || line.title}
-        </Link>)}
-      </section>}
-
       <div className="mx-auto px-4 sm:px-8 lg:px-10 pb-16 grid lg:grid-cols-2 gap-8 lg:gap-14" style={{ maxWidth: 1360, alignItems: 'flex-start' }}>
 
         {/* Gallery */}
@@ -528,12 +494,12 @@ function PeluchDetailContent() {
                       onChange={(e) => setHuellaText(e.target.value)}
                       placeholder={HUELLA_TYPES.find((h) => h.id === huellaType)?.placeholder}
                       maxLength={30}
-                      style={{ width: '100%', background: '#fff', border: '1.5px solid rgba(27,42,74,.08)', borderRadius: 10, padding: '10px 14px', fontFamily: 'inherit', fontSize: 16, color: 'var(--navy)' }}
+                      style={{ width: '100%', background: '#fff', border: '1.5px solid rgba(27,42,74,.08)', borderRadius: 10, padding: '10px 14px', fontFamily: 'inherit', fontSize: 13, color: 'var(--navy)' }}
                     />
                   )}
                   {huellaType === 'image' && (
                     <div>
-                      <input ref={huellaInputRef} data-testid="huella-upload-input" type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => e.target.files?.[0] && handleHuellaImageUpload(e.target.files[0])} />
+                      <input ref={huellaInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => e.target.files?.[0] && handleHuellaImageUpload(e.target.files[0])} />
                       <button
                         type="button"
                         onClick={() => huellaInputRef.current?.click()}
@@ -559,7 +525,7 @@ function PeluchDetailContent() {
                     value={corazonPhrase}
                     onChange={(e) => setCorazonPhrase(e.target.value.slice(0, 50))}
                     placeholder="Una frase especial (máx. 50 caracteres)"
-                    style={{ width: '100%', background: '#fff', border: '1.5px solid rgba(27,42,74,.08)', borderRadius: 10, padding: '10px 14px', fontFamily: 'inherit', fontSize: 16, color: 'var(--navy)' }}
+                    style={{ width: '100%', background: '#fff', border: '1.5px solid rgba(27,42,74,.08)', borderRadius: 10, padding: '10px 14px', fontFamily: 'inherit', fontSize: 13, color: 'var(--navy)' }}
                   />
                   <div style={{ fontSize: 11, color: 'var(--gray-warm)', marginTop: 4, textAlign: 'right' }}>{corazonPhrase.length}/50</div>
                 </div>
@@ -627,7 +593,7 @@ function PeluchDetailContent() {
             </div>
             <button
               onClick={handleAdd}
-              disabled={!activeSizePrice || !activeColor || huellaUploading || audioUploading || recoveryBlocked || (recoveryKey !== null && !editingItem)}
+              disabled={!activeSizePrice || !activeColor || huellaUploading || audioUploading}
               style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 10, background: 'var(--coral)', color: '#fff', borderRadius: 12, fontWeight: 700, fontSize: 15, boxShadow: '0 8px 22px rgba(212,132,138,.35)', transition: 'all .2s', border: 'none', cursor: 'pointer', padding: '0 24px' }}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" /><path d="M3 6h18" /><path d="M16 10a4 4 0 0 1-8 0" /></svg>
@@ -739,7 +705,7 @@ function PeluchDetailContent() {
 
         {/* Write a review */}
         {(() => {
-          const alreadyReviewed = isAuthenticated && reviews.some((r) => r.is_mine)
+          const alreadyReviewed = reviews.some((r) => r.user_email === user?.email)
           if (alreadyReviewed || reviewDone) {
             return reviewDone ? (
               <div style={{ background: '#F1F8E9', border: '1.5px solid #C5E1A5', borderRadius: 'var(--radius-lg)', padding: '20px 24px', maxWidth: 520, display: 'flex', gap: 14, alignItems: 'flex-start' }}>
@@ -797,7 +763,7 @@ function PeluchDetailContent() {
                       onChange={(e) => setReviewComment(e.target.value)}
                       placeholder="Cuéntanos cómo fue tu experiencia con este peluche... (mínimo 10 caracteres)"
                       rows={4}
-                      style={{ width: '100%', padding: '12px 14px', borderRadius: 10, border: '1.5px solid rgba(27,42,74,.12)', fontSize: 16, fontFamily: 'inherit', color: 'var(--navy)', resize: 'vertical', boxSizing: 'border-box', outline: 'none' }}
+                      style={{ width: '100%', padding: '12px 14px', borderRadius: 10, border: '1.5px solid rgba(27,42,74,.12)', fontSize: 13, fontFamily: 'inherit', color: 'var(--navy)', resize: 'vertical', boxSizing: 'border-box', outline: 'none' }}
                     />
                   </div>
 

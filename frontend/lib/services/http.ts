@@ -1,6 +1,6 @@
 'use client';
 
-import axios, { type InternalAxiosRequestConfig } from 'axios';
+import axios from 'axios';
 
 import { clearTokens, getAccessToken, getRefreshToken, setTokens } from '@/lib/services/tokens';
 
@@ -10,10 +10,7 @@ export const api = axios.create({
   baseURL: API_BASE_URL,
 });
 
-type SessionRequestConfig = InternalAxiosRequestConfig & { _retry?: boolean; _authRefreshToken?: string | null };
-
 api.interceptors.request.use((config) => {
-  (config as SessionRequestConfig)._authRefreshToken = getRefreshToken();
   const token = getAccessToken();
   if (token) {
     config.headers = config.headers ?? {};
@@ -22,28 +19,28 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-type RefreshResult = { kind: 'success'; access: string } | { kind: 'failed' } | { kind: 'superseded' };
-let pendingRefresh: { refresh: string; promise: Promise<RefreshResult> } | null = null;
+let refreshPromise: Promise<string | null> | null = null;
 
-const refreshAccessToken = async (refresh: string): Promise<RefreshResult> => {
+const refreshAccessToken = async (): Promise<string | null> => {
+  const refresh = getRefreshToken();
+  if (!refresh) return null;
+
   try {
     const response = await axios.post(`${API_BASE_URL}/token/refresh/`, { refresh });
-    if (getRefreshToken() !== refresh) return { kind: 'superseded' };
     const access = response.data?.access;
-    if (!access) return { kind: 'failed' };
+    if (!access) return null;
     setTokens({ access, refresh });
-    return { kind: 'success', access };
-  } catch {
-    if (getRefreshToken() !== refresh) return { kind: 'superseded' };
+    return access;
+  } catch (e) {
     clearTokens();
-    return { kind: 'failed' };
+    return null;
   }
 };
 
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const originalRequest = error?.config as SessionRequestConfig | undefined;
+    const originalRequest = error?.config as (typeof error.config & { _retry?: boolean }) | undefined;
     const status = error?.response?.status;
     const hadAuthHeader = Boolean(originalRequest?.headers?.Authorization);
 
@@ -51,28 +48,16 @@ api.interceptors.response.use(
       return Promise.reject(error);
     }
 
-    const refresh = originalRequest._authRefreshToken;
-    // A delayed 401 must never refresh or replay a request under a different user.
-    if (!refresh || getRefreshToken() !== refresh) return Promise.reject(error);
     originalRequest._retry = true;
 
-    if (pendingRefresh?.refresh !== refresh) {
-      pendingRefresh = { refresh, promise: refreshAccessToken(refresh) };
-    }
-    const record = pendingRefresh;
-    const result = await record.promise;
-    if (pendingRefresh === record) pendingRefresh = null;
+    refreshPromise = refreshPromise ?? refreshAccessToken();
+    const newAccess = await refreshPromise;
+    refreshPromise = null;
 
-    if (result.kind === 'superseded') return Promise.reject(error);
-    if (result.kind === 'failed') {
-      const currentRefresh = getRefreshToken();
-      if ((!currentRefresh || currentRefresh === refresh) && typeof window !== 'undefined') {
-        window.location.replace('/');
-      }
+    if (!newAccess) {
+      if (typeof window !== 'undefined') window.location.replace('/');
       return Promise.reject(error);
     }
-    if (getRefreshToken() !== refresh) return Promise.reject(error);
-    const newAccess = result.access;
 
     originalRequest.headers = originalRequest.headers ?? {};
     originalRequest.headers.Authorization = `Bearer ${newAccess}`;

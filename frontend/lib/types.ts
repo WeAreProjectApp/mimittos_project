@@ -106,7 +106,6 @@ export type PeluchDetail = Peluch & {
 // ── Carrito ───────────────────────────────────────────────────────────────────
 
 export type CartItem = {
-  cart_line_id?: string
   peluch_id: number
   peluch_slug: string
   title: string
@@ -134,8 +133,6 @@ export type CartItem = {
   free_shipping: boolean
   shipping_cost: number
 }
-
-export type CartLine = CartItem & { cart_line_id: string }
 
 export type PaymentMode = 'deposit' | 'full'
 
@@ -259,7 +256,7 @@ export type OrderCreateResponse = OrderAccessGrant & {
 
 export type Review = {
   id: number
-  is_mine: boolean
+  user_email: string
   user_name: string
   rating: number
   comment: string

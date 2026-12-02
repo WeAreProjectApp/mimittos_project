@@ -130,12 +130,8 @@ SIMPLE_JWT = {
     'REFRESH_TOKEN_LIFETIME': timedelta(
         days=config('DJANGO_JWT_REFRESH_DAYS', default=7, cast=int)
     ),
-    # Rotation without the blacklist app let a reused refresh token extend a
-    # session forever; refresh tokens now expire at their original lifetime.
-    'ROTATE_REFRESH_TOKENS': False,
-    'BLACKLIST_AFTER_ROTATION': False,
-    # Tokens carry a password-hash claim, so a password change revokes them.
-    'CHECK_REVOKE_TOKEN': True,
+    'ROTATE_REFRESH_TOKENS': True,
+    'BLACKLIST_AFTER_ROTATION': True,
     'AUTH_HEADER_TYPES': ('Bearer',),
     'USER_AUTHENTICATION_RULE': 'base_feature_app.authentication.user_authentication_rule',
 }
@@ -244,7 +240,6 @@ EMAIL_HOST = config('DJANGO_EMAIL_HOST', default='smtp.gmail.com')
 EMAIL_PORT = config('DJANGO_EMAIL_PORT', default=587, cast=int)
 EMAIL_USE_TLS = config('DJANGO_EMAIL_USE_TLS', default=True, cast=bool)
 EMAIL_USE_SSL = config('DJANGO_EMAIL_USE_SSL', default=False, cast=bool)
-EMAIL_TIMEOUT = config('DJANGO_EMAIL_TIMEOUT', default=10, cast=float)
 EMAIL_HOST_USER = config('DJANGO_EMAIL_HOST_USER', default='')
 EMAIL_HOST_PASSWORD = config('DJANGO_EMAIL_HOST_PASSWORD', default='')
 DEFAULT_FROM_EMAIL = config('DJANGO_DEFAULT_FROM_EMAIL', default=EMAIL_HOST_USER)
@@ -405,8 +400,6 @@ ADMIN_EMAIL = config('ADMIN_EMAIL', default='')
 # ---------------------------------------------------------------------------
 # Media upload limits
 # ---------------------------------------------------------------------------
-# Matches nginx client_max_body_size (15M): phone JPEGs of 24-48 MP can exceed
-# 5 MB, and the server re-encodes every image to at most IMAGE_MAX_KB anyway.
-MAX_UPLOAD_IMAGE_MB = config('MAX_UPLOAD_IMAGE_MB', default=15, cast=int)
+MAX_UPLOAD_IMAGE_MB = config('MAX_UPLOAD_IMAGE_MB', default=5, cast=int)
 MAX_UPLOAD_AUDIO_MB = config('MAX_UPLOAD_AUDIO_MB', default=10, cast=int)
 DATA_UPLOAD_MAX_MEMORY_SIZE = max(MAX_UPLOAD_IMAGE_MB, MAX_UPLOAD_AUDIO_MB) * 1024 * 1024

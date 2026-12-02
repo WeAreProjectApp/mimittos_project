@@ -7,7 +7,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from base_feature_app.models import Order, WompiTransaction
+from base_feature_app.models import WompiTransaction
 from base_feature_app.services.order_access_service import ORDER_ACCESS_ERROR, OrderAccessService
 from base_feature_app.services.wompi_service import WompiService
 
@@ -108,15 +108,6 @@ def process_payment(request):
 
     if tx.status == WompiTransaction.Status.APPROVED:
         return Response({'detail': 'Este pedido ya fue pagado.'}, status=status.HTTP_400_BAD_REQUEST)
-
-    # A cancelled (declined, abandoned or staff-cancelled) or already advanced
-    # order can no longer be confirmed by a payment: charging it would take the
-    # buyer's money while the order stays outside the production flow.
-    if tx.order.status != Order.Status.PENDING_PAYMENT:
-        return Response(
-            {'detail': 'Este pedido ya no admite pagos. Vuelve al carrito para crear uno nuevo.'},
-            status=status.HTTP_409_CONFLICT,
-        )
 
     if method == 'CARD':
         card_token = request.data.get('card_token', '')
@@ -263,16 +254,27 @@ def check_payment_status(request, order_number: str):
     }
     new_status = status_map.get(wompi_status_raw)
 
-    if new_status:
-        tx = WompiService.apply_transaction_data(
-            tx.reference, wompi_data, cancel_failed=True,
-            notes=f'Pago Wompi {wompi_status_raw}: {wompi_data.get("status_message") or "sin detalle"}',
-        )
-    else:
-        # The provider call may have overlapped a webhook even when it returned
-        # no terminal status. Publish the current local state in that case.
-        tx.refresh_from_db()
-        tx.order.refresh_from_db()
+    if new_status and tx.status != new_status:
+        tx.status = new_status
+        tx.raw_response = wompi_data
+        tx.save(update_fields=['status', 'raw_response', 'updated_at'])
+
+        from base_feature_app.models import Order
+        from base_feature_app.services.order_service import OrderService
+        order = tx.order
+
+        if new_status == WompiTransaction.Status.APPROVED:
+            from base_feature_app.services.notification_service import NotificationService
+            if order.status == Order.Status.PENDING_PAYMENT:
+                OrderService.update_status(order, Order.Status.PAYMENT_CONFIRMED)
+                NotificationService.notify_new_order_admin(order)
+        elif new_status in (WompiTransaction.Status.DECLINED, WompiTransaction.Status.VOIDED, WompiTransaction.Status.ERROR):
+            if order.status == Order.Status.PENDING_PAYMENT:
+                OrderService.update_status(
+                    order,
+                    Order.Status.CANCELLED,
+                    notes=f'Pago Wompi {wompi_status_raw}: {wompi_data.get("status_message") or "sin detalle"}',
+                )
 
     return Response({
         'status': tx.status,

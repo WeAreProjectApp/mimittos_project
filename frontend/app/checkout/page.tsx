@@ -10,7 +10,7 @@ import { orderService } from '@/lib/services/orderService'
 import { storeOrderAccess } from '@/lib/utils/orderAccess'
 import {
   calcAmountToPayNow, calcBalanceAtDelivery, calcDeposit, calcFullPaymentDiscount,
-  calcShipping, describeCartPersonalization, lineTotal, useCartStore,
+  calcShipping, lineTotal, useCartStore,
 } from '@/lib/stores/cartStore'
 import type { PaymentMode } from '@/lib/types'
 import { COLOMBIA_DEPARTMENTS, COLOMBIA_LOCATIONS } from '@/lib/data/colombiaLocations'
@@ -56,7 +56,7 @@ export default function CheckoutPage() {
   const [hydrated, setHydrated] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [itemErrors, setItemErrors] = useState<Record<number, CartLineIssue>>({})
+  const [itemErrors, setItemErrors] = useState<Record<number, string[]>>({})
 
   useEffect(() => { setHydrated(true) }, [])
 
@@ -99,30 +99,21 @@ export default function CheckoutPage() {
       const guestParam = result.is_guest ? '&guest=1' : ''
       router.push(`/payment?order=${result.order_number}&amount=${result.amount_paid_now}${guestParam}`)
     } catch (err: unknown) {
-      const data = (err as { response?: { data?: CreateOrderErrorBody } })?.response?.data
-      const lineErrors: Record<number, CartLineIssue> = {}
-      // Entries keep each cart-line index whether the API sends an indexed object or an array.
-      Object.entries(data?.items ?? {}).forEach(([index, line]) => {
-        if (!line || typeof line !== 'object') return
-        const lineIndex = Number(index)
-        if (!Number.isInteger(lineIndex) || lineIndex < 0 || lineIndex >= items.length) return
-        const mediaMessages = ['huella_media_id', 'huella_media_token', 'audio_media_id', 'audio_media_token']
-          .flatMap((field) => line[field] ?? [])
-          .filter((message) => typeof message === 'string')
-        const cartMessages = ['quantity', 'peluch_id', 'size_id', 'color_id']
-          .flatMap((field) => line[field] ?? [])
-          .filter((message) => typeof message === 'string')
-        const messages = [...cartMessages, ...mediaMessages]
-        if (messages.length) lineErrors[lineIndex] = {
-          messages, media: mediaMessages.length > 0, cart: cartMessages.length > 0,
-        }
-      })
-      setItemErrors(lineErrors)
-      setError(Object.values(lineErrors).some((issue) => issue.cart)
-        ? 'Revisa los productos indicados para continuar. Tu carrito se conserva.'
-        : Object.keys(lineErrors).length
-          ? 'Actualiza los archivos de los productos indicados para continuar. Tu carrito se conserva.'
-          : data?.detail || data?.non_field_errors?.[0] || 'No pudimos completar el pedido. Por favor intenta de nuevo.')
+      const data = (err as { response?: { data?: { detail?: string; non_field_errors?: string[]; items?: Record<string, string | string[]>[] } } })?.response?.data
+      const mediaErrors: Record<number, string[]> = {}
+      if (Array.isArray(data?.items)) {
+        data.items.forEach((line, index) => {
+          if (!line || typeof line !== 'object') return
+          const messages = ['huella_media_id', 'huella_media_token', 'audio_media_id', 'audio_media_token']
+            .flatMap((field) => line[field] ?? [])
+            .filter((message) => typeof message === 'string')
+          if (messages.length) mediaErrors[index] = messages
+        })
+      }
+      setItemErrors(mediaErrors)
+      setError(Object.keys(mediaErrors).length
+        ? 'Actualiza los archivos de los productos indicados para continuar. Tu carrito se conserva.'
+        : data?.detail || data?.non_field_errors?.[0] || 'No pudimos completar el pedido. Por favor intenta de nuevo.')
     } finally {
       setLoading(false)
     }
@@ -175,9 +166,9 @@ export default function CheckoutPage() {
               <h3 style={cardHeadStyle}><span style={cardNumStyle}>1</span> Contacto</h3>
               <p style={{ color: 'var(--gray-warm)', fontSize: 14, marginBottom: 20 }}>Usaremos estos datos para enviarte notificaciones sobre tu pedido</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-[14px]">
-                <div style={fieldWrap}><label htmlFor="checkout-name" style={fieldLabel}>Nombre completo</label><input id="checkout-name" value={name} onChange={(e) => setName(e.target.value)} style={fieldInput} required /></div>
-                <div style={fieldWrap}><label htmlFor="checkout-email" style={fieldLabel}>Correo electrónico</label><input type="email" id="checkout-email" value={email} onChange={(e) => setEmail(e.target.value)} style={fieldInput} required /></div>
-                <div style={fieldWrap}><label htmlFor="checkout-phone" style={fieldLabel}>Celular</label><input id="checkout-phone" value={phone} onChange={(e) => setPhone(e.target.value)} style={fieldInput} required /></div>
+                <div style={fieldWrap}><label style={fieldLabel}>Nombre completo</label><input value={name} onChange={(e) => setName(e.target.value)} style={fieldInput} required /></div>
+                <div style={fieldWrap}><label style={fieldLabel}>Correo electrónico</label><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} style={fieldInput} required /></div>
+                <div style={fieldWrap}><label style={fieldLabel}>Celular</label><input value={phone} onChange={(e) => setPhone(e.target.value)} style={fieldInput} required /></div>
               </div>
             </div>
 
@@ -187,27 +178,27 @@ export default function CheckoutPage() {
               <p style={{ color: 'var(--gray-warm)', fontSize: 14, marginBottom: 20 }}>¿A dónde le llevamos el abrazo?</p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-[14px]">
                 <div style={fieldWrap}>
-                  <label htmlFor="checkout-department" style={fieldLabel}>Departamento</label>
-                  <select id="checkout-department" value={department} onChange={(e) => setDepartment(e.target.value)} style={fieldInput}>
+                  <label style={fieldLabel}>Departamento</label>
+                  <select value={department} onChange={(e) => setDepartment(e.target.value)} style={fieldInput}>
                     {DEPARTMENTS.map((d) => <option key={d}>{d}</option>)}
                   </select>
                 </div>
                 <div style={fieldWrap}>
-                  <label htmlFor="checkout-city" style={fieldLabel}>Ciudad</label>
-                  <select id="checkout-city" value={city} onChange={(e) => setCity(e.target.value)} style={fieldInput} disabled={cities.length === 0}>
+                  <label style={fieldLabel}>Ciudad</label>
+                  <select value={city} onChange={(e) => setCity(e.target.value)} style={fieldInput} disabled={cities.length === 0}>
                     {cities.map((c) => <option key={c}>{c}</option>)}
                   </select>
                 </div>
                 <div style={fieldWrap}>
-                  <label htmlFor="checkout-postal-code" style={fieldLabel}>Código postal</label>
-                  <input id="checkout-postal-code" value={postalCode} onChange={(e) => setPostalCode(e.target.value)} placeholder="050001" style={fieldInput} />
+                  <label style={fieldLabel}>Código postal</label>
+                  <input value={postalCode} onChange={(e) => setPostalCode(e.target.value)} placeholder="050001" style={fieldInput} />
                 </div>
               </div>
               <div style={{ marginTop: 14 }}>
-                <div style={fieldWrap}><label htmlFor="checkout-address" style={fieldLabel}>Dirección completa</label><input id="checkout-address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Calle 50 # 40-20, Apto 301" style={fieldInput} required /></div>
+                <div style={fieldWrap}><label style={fieldLabel}>Dirección completa</label><input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Calle 50 # 40-20, Apto 301" style={fieldInput} required /></div>
               </div>
               <div style={{ marginTop: 14 }}>
-                <div style={fieldWrap}><label htmlFor="checkout-notes" style={fieldLabel}>Notas para el pedido (opcional)</label><input id="checkout-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Instrucciones especiales..." style={fieldInput} /></div>
+                <div style={fieldWrap}><label style={fieldLabel}>Notas para el pedido (opcional)</label><input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Instrucciones especiales..." style={fieldInput} /></div>
               </div>
             </div>
 
@@ -272,26 +263,21 @@ export default function CheckoutPage() {
                 const cover = item.gallery_urls?.[0]
                 const itemTotal = lineTotal(item)
                 return (
-                  <div key={item.cart_line_id} role="group" aria-label={`${item.title} ${describeCartPersonalization(item).join(' · ')}`} style={{ display: 'flex', gap: 12, paddingBottom: 12, borderBottom: '1px dashed rgba(212,132,138,.2)' }}>
+                  <div key={`${item.peluch_id}-${item.size_id}-${item.color_id}-${idx}`} style={{ display: 'flex', gap: 12, paddingBottom: 12, borderBottom: '1px dashed rgba(212,132,138,.2)' }}>
                     <div style={{ width: 54, height: 54, borderRadius: 10, overflow: 'hidden', background: item.color_hex || 'var(--pink-melo)', flexShrink: 0, position: 'relative' }}>
                       {cover && <Image src={cover} alt={item.title} fill style={{ objectFit: 'cover' }} />}
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <strong style={{ display: 'block', fontFamily: "'Quicksand', sans-serif", fontWeight: 700, fontSize: 14, color: 'var(--navy)' }}>{item.title}</strong>
                       <span style={{ fontSize: 11, color: 'var(--gray-warm)', display: 'block' }}>× {item.quantity} · {item.size_label} · {item.color_name}</span>
-                      {describeCartPersonalization(item).map((description) => <p key={description} style={{ fontSize: 12, overflowWrap: 'anywhere' }}>{description}</p>)}
                       <b style={{ fontFamily: "'Quicksand', sans-serif", fontWeight: 700, color: 'var(--terracotta)', fontSize: 14 }}>{fmt(itemTotal)}</b>
                       {itemErrors[idx] && (
                         <div role="alert" style={{ color: '#c23b3b', fontSize: 12, marginTop: 8, lineHeight: 1.5 }}>
-                          {itemErrors[idx].messages.map((message) => <p key={message}>{message}</p>)}
-                          {itemErrors[idx].cart && <Link
-                            href="/cart"
-                            style={{ display: 'block', color: 'var(--coral)', fontWeight: 700, textDecoration: 'underline' }}
-                          >Revisar {item.title} en el carrito</Link>}
-                          {itemErrors[idx].media && <Link
-                            href={item.peluch_slug ? `/peluches/${encodeURIComponent(item.peluch_slug)}?cartItem=${encodeURIComponent(item.cart_line_id)}` : '/catalog'}
+                          {itemErrors[idx].map((message) => <p key={message}>{message}</p>)}
+                          <Link
+                            href={item.peluch_slug ? `/peluches/${encodeURIComponent(item.peluch_slug)}?cartItem=${item.peluch_id}-${item.size_id}-${item.color_id}` : '/catalog'}
                             style={{ color: 'var(--coral)', fontWeight: 700, textDecoration: 'underline' }}
-                          >Volver a personalizar {item.title}</Link>}
+                          >Volver a personalizar {item.title}</Link>
                         </div>
                       )}
                     </div>
@@ -347,27 +333,10 @@ const cardHeadStyle: React.CSSProperties = { fontFamily: "'Quicksand', sans-seri
 const cardNumStyle: React.CSSProperties = { width: 28, height: 28, borderRadius: '50%', background: 'var(--coral)', color: '#fff', fontSize: 13, display: 'grid', placeItems: 'center' }
 const fieldWrap: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 6 }
 const fieldLabel: React.CSSProperties = { fontSize: 12, fontWeight: 700, color: 'var(--navy)', letterSpacing: '.04em', textTransform: 'uppercase' }
-// 16px keeps iOS Safari from zooming into the focused field (RESPONSIVE_STANDARDS FORM-3).
-const fieldInput: React.CSSProperties = { background: 'var(--cream-warm)', border: '1.5px solid rgba(27,42,74,.08)', borderRadius: 12, padding: '12px 14px', fontFamily: 'inherit', fontSize: 16, color: 'var(--navy)', outline: 'none', width: '100%' }
+const fieldInput: React.CSSProperties = { background: 'var(--cream-warm)', border: '1.5px solid rgba(27,42,74,.08)', borderRadius: 12, padding: '12px 14px', fontFamily: 'inherit', fontSize: 14, color: 'var(--navy)', outline: 'none', width: '100%' }
 const sumRow: React.CSSProperties = { display: 'flex', justifyContent: 'space-between', padding: '8px 0', fontSize: 14, color: 'var(--gray-warm)' }
 const modeOptionStyle: React.CSSProperties = {
   display: 'flex', gap: 12, alignItems: 'flex-start',
   padding: 16, borderRadius: 14, border: '1.5px solid', cursor: 'pointer',
   transition: 'border-color .15s, background .15s',
-}
-
-type CartLineErrors = Record<string, string | string[] | undefined>
-
-type CartLineIssue = {
-  messages: string[]
-  media: boolean
-  cart: boolean
-}
-
-// DRF 3.18 reports only the invalid cart lines, keyed by index ({"1": {...}});
-// earlier DRF versions sent one entry per line in an array.
-type CreateOrderErrorBody = {
-  detail?: string
-  non_field_errors?: string[]
-  items?: CartLineErrors[] | Record<string, CartLineErrors>
 }

@@ -1,18 +1,18 @@
 asgiref==3.12.1
 # Production uses MySQL 8.0.x; Django 6.1 requires MySQL 8.4+.
-Django==6.0.9
+Django==6.0.8
 django-cleanup==9.0.0
 django-cors-headers==4.9.0
 django-dbbackup>=4.0.0
 django-silk>=5.5.2
-djangorestframework==3.18.3
+djangorestframework==3.18.0
 djangorestframework-simplejwt==5.5.1
-PyJWT==2.15.0
+PyJWT==2.13.0
 python-decouple==3.8
 easy-thumbnails==2.10.1
 Faker==40.37.0
 huey>=3.3.4,<4.0
-pillow==13.0.0
+pillow==12.3.0
 pytest==9.1.1
 pytest-cov==7.1.0
 pytest-django==4.14.0
@@ -22,7 +22,6 @@ factory-boy==3.3.3
 redis>=8.1.0,<9.0
 ruff==0.16.5
 requests==2.34.2
-certifi>=2026.10.19  # GHSA-6q48-6c7w-9gw2: drop the compromised emSign roots
 python-dateutil==2.9.0.post0
 six==1.17.0
 sqlparse==0.6.0

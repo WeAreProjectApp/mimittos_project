@@ -5,41 +5,7 @@ description: Arquitectura de Mimittos verificada contra rutas, imports, modelos 
 
 # Arquitectura — Mimittos
 
-Revisión: 2026-10-09.
-
-## Integridad y orden de bloqueos
-
-Los códigos de cuenta tienen un presupuesto persistente por usuario y
-propósito en `PasswordCodeAttemptBudget`: cinco fallos y cinco envíos por hora,
-con sesenta segundos entre envíos. Generación y consumo bloquean primero el
-usuario y después el presupuesto; ese orden también serializa su primera
-creación. Reenviar invalida códigos anteriores del mismo propósito y conserva
-los contadores. La vigencia sigue siendo de quince minutos.
-
-Los escritores de pagos usan `WompiService.apply_transaction_data`: bloquean
-primero `Order` y después `WompiTransaction`. Pago, pedido e historial se
-guardan en la misma transacción; los callbacks de notificación se programan
-con `transaction.on_commit`. Una primera aprobación válida de cualquiera de
-los intentos confirma la referencia, mientras los eventos pendientes de
-intentos anteriores conservan el estado actual. Una aprobación consolidada
-y el progreso administrativo se preservan ante respuestas atrasadas.
-`OrderService.update_status` relee el pedido bloqueado antes de decidir una
-transición. Consulta y conciliación siguen este mismo contrato.
-
-Checkout y limpieza de personalizaciones bloquean las mismas filas de medios
-en orden de clave primaria. La compra relee los medios antes de crear el
-pedido; la limpieza comprueba uso y ambas relaciones antes del borrado.
-Si un medio ya desapareció, se solicita volver a subirlo sin pedido parcial;
-si falla el almacenamiento al borrar, la fila se conserva para reintento.
-
-Las carreras se prueban con MySQL scratch y conexiones independientes.
-SQLite no acredita el comportamiento de `select_for_update`. En pruebas
-transaccionales de notificaciones deben ejecutarse los callbacks del commit;
-no sustituir los servicios de pedido o historial para comprobar integridad.
-
-Referencias: `models/password_code.py`, `services/order_service.py`,
-`services/wompi_service.py`, `views/payment_views.py` y
-`base_feature_project/tasks.py`. Ronda: `improvement-20261008-orquestada`.
+Revisión: 2026-09-25.
 
 ## Componentes del sistema
 
@@ -218,62 +184,6 @@ filtro/página como una sola consulta. Cambiar el filtro vuelve a página 1;
 la respuesta sólo se publica mientras esa consulta siga vigente.
 El listado y detalle del directorio de usuarios comprueban staff antes
 de acceder a sus datos. No se cambia el modelo ni las rutas.
-
-## Contratos de la ronda transversal — 2026-10-08
-
-Las lecturas de ventas legacy también comprueban staff antes de consultar
-listado o detalle. Las reseñas públicas omiten el correo del autor y exponen
-`is_mine`, calculado contra el usuario autenticado de cada solicitud. Los
-textos potencialmente interpretables como fórmulas se prefijan únicamente
-al exportar CSV; los valores almacenados y las cifras se conservan.
-
-Las categorías preparan la imagen antes de guardar sus datos y revierten la
-escritura si falla el almacenamiento. Peluches valida las tallas existentes
-y guarda producto, galería, colores y precios dentro de una transacción.
-El frontend comparte redondeo al par para anticipos, conforme al servidor:
-50.100 COP al 50 % muestra y cobra 25.000 COP.
-
-Las respuestas PATCH de pedidos precargan las relaciones después de la
-mutación, sin modificar los bloqueos ni los callbacks. SMTP tiene timeout
-de diez segundos por defecto, configurable con `DJANGO_EMAIL_TIMEOUT`.
-El fallo de la notificación no deshace el pago ni duplica su confirmación.
-
-La navegación administrativa usa drawer por debajo de 1024 px y sidebar
-fijo desde ese ancho. CI añade MySQL 8 aislado para las pruebas de bloqueos
-de fila: diez escenarios, doce casos y rechazo de ejecuciones omitidas.
-
-## Contratos de la ronda r3 — 2026-10-09
-
-Pagos: `POST /api/payment/process/` sólo cobra pedidos en `pending_payment`;
-un pedido cancelado o ya avanzado responde 409 antes de llamar a Wompi. Una
-aprobación que el pedido no puede recibir (una segunda transacción aprobada
-para una referencia ya pagada, o la aprobación de un pedido que ya no espera
-pago) no cambia estados: registra un ERROR con identificadores del proveedor,
-sin datos del comprador, y avisa a `ADMIN_EMAIL` después del commit con el
-asunto "Revisar pago Wompi". Una aprobación repetida con el mismo id no avisa.
-
-Checkout: `POST /api/orders/` responde 400 sólo por reglas de negocio (medio
-retirado, talla que dejó de venderse); cualquier otro fallo se propaga como
-500 con traza. Los errores por línea siguen la forma de DRF 3.18, un objeto
-indexado sólo con las líneas inválidas (`{"items": {"1": {...}}}`), y el
-frontend lo asigna a cada línea del carrito.
-
-Medios de personalización (`POST /api/media/upload/`, público): la vista
-rechaza archivos por encima de `MAX_UPLOAD_IMAGE_MB` (15 por defecto, igual
-que nginx) o `MAX_UPLOAD_AUDIO_MB` antes de procesarlos, y guarda cada archivo
-con un nombre aleatorio (`uuid4`). El servicio valida píxeles desde la cabecera
-antes de decodificar: JPEG/MPO se decodifica con `draft` y admite hasta 24 MP;
-los demás formatos, hasta 4K (3840×2160). El audio se decodifica como máximo
-30 s y los `.opus` se leen como Ogg.
-
-Sesiones JWT: el refresh no rota (`ROTATE_REFRESH_TOKENS=False`) y los tokens
-llevan el hash de la contraseña (`CHECK_REVOKE_TOKEN=True`). Cambiar la
-contraseña invalida el access y el refresh anteriores; el refresh de una
-cuenta borrada responde 401. Desplegar este cambio exige un único nuevo
-inicio de sesión a todos los usuarios.
-
-Formularios de compra: los campos de texto de checkout, pago y personalización
-usan 16 px o más, para que iOS no haga zoom (RESPONSIVE_STANDARDS FORM-3).
 
 ## Lecturas y carga de gráficos — 2026-09-30
 

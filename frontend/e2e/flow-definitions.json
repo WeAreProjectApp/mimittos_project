@@ -1,6 +1,6 @@
 {
-  "version": "1.5.13",
-  "lastUpdated": "2026-10-11",
+  "version": "1.5.5",
+  "lastUpdated": "2026-10-02",
   "flows": {
     "home-loads": {
       "name": "Home page loads",
@@ -36,7 +36,7 @@
         "shared"
       ],
       "priority": "P2",
-      "description": "User follows the home catalog link to /catalog and sees the offered products. Browser-back coverage requires a visible product card, reaching its detail URL before going back, then returning to catalog and home in order.",
+      "description": "User follows the home catalog link to /catalog and sees the offered products.",
       "expectedSpecs": 1,
       "outcomes": [
         "success"
@@ -235,7 +235,7 @@
         "shared"
       ],
       "priority": "P1",
-      "description": "User adds a configured product from its detail page. Different personalization or quoted prices on the same product, size and color remain separate cart lines; identical configuration and quotation may accumulate quantity. Each line keeps its configuration through checkout, whose order payload excludes the local cart line identity.",
+      "description": "User adds a product from detail page to cart; cart is not empty on checkout",
       "expectedSpecs": 1,
       "outcomes": [
         "success"
@@ -261,10 +261,13 @@
         "shared"
       ],
       "priority": "P2",
-      "description": "User changes one cart line quantity with the increment/decrement buttons; the minimum is one and the subtotal reflects the exact quantities. A sibling with the same product, size and color keeps its quantity and personalization. Removal uses its separate control.",
+      "description": "User updates the quantity input for a cart item",
       "expectedSpecs": 1,
       "outcomes": [
         "success"
+      ],
+      "knownGaps": [
+        "Both existing CART_UPDATE_QTY tests target markup that does not exist in frontend/app/cart/page.tsx: test 1 ('should update peluch quantity in cart', frontend/e2e/app/cart.spec.ts:53-82) looks for `input[type=\"number\"]` — the cart page has no such input, only a +/- button pair with a plain <span>{item.quantity}</span> (page.tsx:203-206) — so the guarded `if (isVisible())` block never runs and the test does nothing beyond navigation. Test 2 ('...decremented to zero', cart.spec.ts:169-204) looks for `[data-testid=\"cart-item\"]`, which was never present in this file in any commit (git log -S confirms). Neither test has ever exercised updateQuantity()."
       ]
     },
     "cart-remove": {
@@ -274,7 +277,7 @@
         "shared"
       ],
       "priority": "P2",
-      "description": "User removes the selected cart line with Eliminar. Other lines remain unchanged, including differently personalized siblings with the same product, size and color; removing the last line shows the empty cart message.",
+      "description": "User removes a product from cart and sees empty cart message",
       "expectedSpecs": 1,
       "outcomes": [
         "success"
@@ -300,7 +303,7 @@
         "shared"
       ],
       "priority": "P2",
-      "description": "Cart lines retain their personalization, quantities and stable local identities across repeated page reloads. Successful hydration normalizes legacy version-0 storage without merging or dropping valid lines; storage remains under cart at version 0.",
+      "description": "Cart items survive a full page reload",
       "expectedSpecs": 1,
       "outcomes": [
         "display"
@@ -313,10 +316,13 @@
         "shared"
       ],
       "priority": "P2",
-      "description": "User adds two different products; the cart displays exactly those two product titles and their combined subtotal.",
+      "description": "User adds two different products; both appear in checkout cart",
       "expectedSpecs": 1,
       "outcomes": [
         "success"
+      ],
+      "knownGaps": [
+        "Existing test ('should add multiple different peluches', frontend/e2e/app/cart.spec.ts:206-237) ends on `expect(itemCount).toBeGreaterThanOrEqual(1)` where itemCount comes from `[data-testid=\"cart-item\"]`, a selector that does not exist anywhere in frontend/app/cart/page.tsx (confirmed via grep + git log -S, same as cart-update-qty) — itemCount is always 0, so this assertion should fail whenever the catalog has >=2 seeded peluches (which ci.yml's seed step provides)."
       ]
     },
     "checkout-form-display": {
@@ -339,11 +345,10 @@
         "shared"
       ],
       "priority": "P1",
-      "description": "El checkout deshabilita el envío con carrito vacío; un rechazo de cantidad, producto, talla o color identifica la línea afectada, conserva el carrito y permite corregirla antes de reintentar.",
+      "description": "Submit button is disabled when checkout form is empty",
       "expectedSpecs": 1,
       "outcomes": [
-        "display",
-        "error"
+        "display"
       ]
     },
     "checkout-form-fill": {
@@ -366,7 +371,7 @@
         "shared"
       ],
       "priority": "P1",
-      "description": "Inicio → catálogo → detalle → agregar → carrito → checkout: el producto elegido permanece en ambas pantallas y completar los campos obligatorios y términos habilita el envío, sin ejecutar el pago.",
+      "description": "End-to-end: home → catalog → product detail → add to cart → checkout → fill form → submit enabled",
       "expectedSpecs": 1,
       "outcomes": [
         "success"
@@ -405,7 +410,7 @@
         "shared"
       ],
       "priority": "P3",
-      "description": "A pending checkout request disables the submit button and displays Procesando...; a rejected response displays its error, preserves the cart and enables another submission.",
+      "description": "Submit button triggers loading/navigation state after click",
       "expectedSpecs": 1,
       "outcomes": [
         "success",
@@ -421,7 +426,7 @@
         "guest"
       ],
       "priority": "P1",
-      "description": "El visitante acepta términos y CAPTCHA cuando corresponde. Si se confirma el envío, el registro mantiene el correo pendiente y muestra la verificación sin emitir tokens. Si el envío devuelve False, responde 503 con un error visible y conserva formulario, cuenta pendiente, código y presupuesto; un reintento inmediato recibe 429 y después de al menos un minuto puede volver a solicitar el registro.",
+      "description": "El visitante acepta términos y CAPTCHA cuando corresponde; el registro crea una cuenta activa con correo pendiente y muestra la verificación sin emitir tokens.",
       "expectedSpecs": 1,
       "outcomes": [
         "success",
@@ -482,11 +487,10 @@
         "shared"
       ],
       "priority": "P2",
-      "description": "User opens corazón section, enters phrase (max 50 chars), extra cost added to total; the typed phrase travels as corazon_phrase in the order item payload",
+      "description": "User opens corazón section, enters phrase (max 50 chars), extra cost added to total",
       "expectedSpecs": 1,
       "outcomes": [
-        "display",
-        "success"
+        "display"
       ]
     },
     "peluch-detail-personalization-audio": {
@@ -629,7 +633,7 @@
         "guest"
       ],
       "priority": "P2",
-      "description": "El visitante presenta código de registro y new_password válida; la verificación reemplaza la contraseña del pre-registro y abre la sesión hacia pedidos. Omitir o rechazar la contraseña no consume el código ni modifica la cuenta; se conservan bloqueo administrativo y consumo único.",
+      "description": "Un código de registro válido y de un solo uso verifica el correo de una cuenta activa; conserva su estado administrativo y abre la sesión hacia pedidos.",
       "expectedSpecs": 1,
       "outcomes": [
         "success",
@@ -683,19 +687,6 @@
         "failure"
       ]
     },
-    "review-display": {
-      "name": "Display peluch reviews",
-      "module": "reviews",
-      "roles": [
-        "shared"
-      ],
-      "priority": "P2",
-      "description": "Visitor reaches a peluch detail through the catalog and sees approved public reviews. A guest receives an Iniciar sesión prompt instead of submission controls; an authenticated visitor whose GET response marks a review is_mine sees that review without another submission form.",
-      "expectedSpecs": 2,
-      "outcomes": [
-        "display"
-      ]
-    },
     "review-submit": {
       "name": "Submit peluch review",
       "module": "reviews",
@@ -703,24 +694,11 @@
         "user"
       ],
       "priority": "P2",
-      "description": "Authenticated user with a delivered order fills rating and comment on peluch detail and submits POST /api/peluches/{slug}/reviews/. Public reviews omit author email; is_mine identifies the current user's own review.",
+      "description": "Authenticated user with a delivered order fills rating and comment on peluch detail and submits POST /api/peluches/{slug}/reviews/",
       "expectedSpecs": 1,
       "outcomes": [
         "success",
         "error"
-      ]
-    },
-    "backoffice-navigation": {
-      "name": "Navigate backoffice across viewport sizes",
-      "module": "backoffice",
-      "roles": [
-        "staff"
-      ],
-      "priority": "P3",
-      "description": "Staff opens the drawer below 1024 px or uses the fixed sidebar at larger widths, navigates to the order list, dismisses the drawer outside its links and preserves usable navigation after rotation.",
-      "expectedSpecs": 1,
-      "outcomes": [
-        "success"
       ]
     },
     "backoffice-login": {
@@ -763,20 +741,6 @@
         "failure"
       ]
     },
-    "backoffice-order-detail": {
-      "name": "Open the current backoffice order detail",
-      "module": "backoffice",
-      "roles": [
-        "staff"
-      ],
-      "priority": "P2",
-      "description": "Staff opens an order row on /backoffice/pedidos in a dialog named Detalle del pedido <number>. After closing A and opening B, late success or failure from A cannot replace B data, show an obsolete error or finish B loading. A successful current request displays its customer and address; a failed current request shows No se pudo cargar el detalle del pedido. in the closable B dialog without previous order data.",
-      "expectedSpecs": 3,
-      "outcomes": [
-        "success",
-        "failure"
-      ]
-    },
     "backoffice-peluch-list": {
       "name": "Backoffice peluch list",
       "module": "backoffice",
@@ -812,7 +776,7 @@
         "staff"
       ],
       "priority": "P3",
-      "description": "Staff abre un peluche activo o borrador en /backoffice/peluches/[slug], conserva la casilla de publicación según is_active y guarda mediante PATCH /api/peluches/{slug}/; al guardar vuelve al listado. Guardar un borrador desmarcado no lo publica. El detalle de borradores permanece oculto para invitados y clientes.",
+      "description": "Staff on /backoffice/peluches/[slug] edits fields and submits PATCH /api/peluches/{slug}/",
       "expectedSpecs": 1,
       "outcomes": [
         "success",
@@ -1126,7 +1090,7 @@
         "staff"
       ],
       "priority": "P3",
-      "description": "Staff selecciona el período y pulsa Aplicar; GET /api/analytics/dashboard/ recibe date_from/date_to. Sólo la invocación más reciente puede actualizar el resumen, los gráficos y la carga, incluso al reaplicar el mismo período. Respuestas antiguas no sustituyen sus datos ni terminan su carga. Un error vigente termina la carga y conserva los últimos datos aceptados (o su ausencia), sin aviso visible; editar fechas sin Aplicar no invalida una solicitud. KPIs y CSV mantienen sus flujos independientes.",
+      "description": "Staff sets dateFrom/dateTo on /backoffice and clicks Aplicar; analyticsAdminService.getDashboard re-fetches and the KPI widgets and charts update for the new range",
       "expectedSpecs": 1,
       "outcomes": [
         "success"
@@ -1296,11 +1260,10 @@
         "staff"
       ],
       "priority": "P3",
-      "description": "Staff on /backoffice/configuracion first loads the existing promo banner with GET /api/content/promo_banner/. Its controls and Guardar cinta remain disabled while loading or after a failed read. Failure shows No se pudo cargar la cinta de promoción. Intenta de nuevo. and offers Reintentar carga; a successful manual retry installs the server values and enables editing. Staff edits and saves via PUT, which shows ✓ Guardado after success. Empty content_json is a valid read using the existing defaults; hero loading is independent.",
+      "description": "Staff toggles active, edits message and colors on /backoffice/configuracion, and clicks 'Guardar cinta'; PUT /api/content/promo_banner/ persists the JSON and button shows ✓ Guardado",
       "expectedSpecs": 1,
       "outcomes": [
-        "success",
-        "failure"
+        "success"
       ]
     },
     "backoffice-hero-image-upload": {
@@ -1326,7 +1289,7 @@
         "staff"
       ],
       "priority": "P2",
-      "description": "La primera foto de color en /backoffice/peluches/nuevo crea un borrador is_active=false. Staff puede continuar subiendo fotos y guardar mediante PATCH del mismo slug; la publicación final respeta la casilla elegida. Antes de subir fotos no se crea borrador; un rechazo conserva el estado visible de fallo de la imagen.",
+      "description": "When staff uploads the first color image on /backoffice/peluches/nuevo, a DRAFT peluch (is_active=false) is POSTed to /api/peluches/ immediately; the form transitions to edit mode (PATCH thereafter). Before any color image is uploaded, no draft is created.",
       "expectedSpecs": 1,
       "outcomes": [
         "success",
@@ -1357,11 +1320,10 @@
         "staff"
       ],
       "priority": "P2",
-      "description": "Después de crear un borrador por la primera foto, staff pulsa Cancelar y confirma: sólo DELETE /api/peluches/{slug}/ con respuesta 204 lleva al listado. HTTP 200, 404, 500 o desconexión conservan URL del formulario, título, categoría y foto, muestran «No pudimos confirmar la eliminación del borrador. Intenta de nuevo.» y permiten reintentar. Si rechaza la confirmación, conserva el borrador y vuelve al listado sin DELETE.",
+      "description": "After a draft peluch has been auto-created, staff clicks 'Cancelar'. A confirmation prompt asks whether to discard the draft. On confirmation, DELETE /api/peluches/{slug}/ is called and the user is returned to /backoffice/peluches. If staff dismisses the prompt, the form stays open.",
       "expectedSpecs": 1,
       "outcomes": [
-        "success",
-        "failure"
+        "success"
       ]
     },
     "backoffice-peluch-list-draft-badge": {
@@ -1425,7 +1387,7 @@
         "shared"
       ],
       "priority": "P1",
-      "description": "When order creation rejects a huella or audio reference, checkout identifies the affected line, preserves the cart and links to personalization recovery by its stable local identity. Reupload changes only that line personalization while preserving product, size, color and quantity, including siblings sharing the same variant. Upload failure remains visible and preserves both lines; the local identity is excluded from the order payload.",
+      "description": "When order creation rejects a huella or audio reference without uploader identity or signed upload capability, checkout identifies the affected line, keeps the cart intact, and links to personalization recovery. Reupload changes the file while preserving product, size, color and quantity.",
       "expectedSpecs": 1,
       "outcomes": [
         "display",
@@ -1448,48 +1410,6 @@
         "display",
         "success",
         "error",
-        "failure"
-      ]
-    },
-    "purchase-form-controls-compact": {
-      "name": "Type purchase details at compact width without iOS zoom",
-      "module": "purchase",
-      "roles": [
-        "shared"
-      ],
-      "priority": "P2",
-      "description": "At the compact 412x915 viewport the user types the huella name and the corazón phrase on /peluches/[slug] and the card holder, expiry and CVV on /payment. Every text control renders at 16 px or more so iOS Safari does not zoom on focus (RESPONSIVE_STANDARDS FORM-3), and the typed values stay in the controls.",
-      "expectedSpecs": 1,
-      "outcomes": [
-        "success"
-      ]
-    },
-    "admin-login-handoff": {
-      "name": "Signed administrative login handoff",
-      "module": "auth",
-      "roles": [
-        "superuser",
-        "user"
-      ],
-      "priority": "P1",
-      "description": "Un superusuario inicia «Login as this user» desde Django Admin; el navegador recibe un handoff firmado de 60 segundos en el fragmento de /admin-login y lo canjea mediante POST /api/admin-login/handoff/ por access, refresh y el usuario objetivo antes de ir a /. Tokens legacy en query o un handoff inválido, expirado o rechazado muestran «El enlace de acceso no es válido o ha expirado.» sin sustituir la sesión existente.",
-      "expectedSpecs": 3,
-      "outcomes": [
-        "success",
-        "error"
-      ]
-    },
-    "backoffice-peluch-color-photo-delete": {
-      "name": "Delete persisted peluch color photo",
-      "module": "backoffice",
-      "roles": [
-        "staff"
-      ],
-      "priority": "P2",
-      "description": "En /backoffice/peluches/[slug], staff elimina una foto de color persistida mediante DELETE /api/peluches/{slug}/color-image/{colorSlug}/{photoId}/. Sólo una respuesta 204 quita la foto seleccionada; 404, 500 o fallo de red conservan todas las fotos persistidas y muestran «No pudimos confirmar la eliminación de la imagen. Intenta de nuevo.»",
-      "expectedSpecs": 4,
-      "outcomes": [
-        "success",
         "failure"
       ]
     }

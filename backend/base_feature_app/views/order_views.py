@@ -1,11 +1,11 @@
 from django.contrib.auth import get_user_model
-from django.db.models import Prefetch, prefetch_related_objects
+from django.db.models import Prefetch
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
-from base_feature_app.models import Order, OrderItem, OrderStatusHistory, PeluchSizePrice
+from base_feature_app.models import Order, OrderItem, OrderStatusHistory
 from base_feature_app.serializers.order import (
     OrderCreateSerializer, OrderListSerializer, OrderDetailSerializer,
     OrderTrackingSerializer, OrderStatusUpdateSerializer, OrderTrackingUpdateSerializer,
@@ -35,19 +35,10 @@ def create_order(request):
             user = None
             is_guest = True
 
-    # Only business outcomes become 400. Any other failure (database, deploy
-    # drift, bug) propagates as a logged 500 instead of passing as a buyer error.
     try:
         order = OrderService.create_order(serializer.validated_data, user=user)
-    except ValueError as exc:
-        # A personalization file was retired between validation and checkout.
+    except Exception as exc:
         return Response({'detail': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-    except PeluchSizePrice.DoesNotExist:
-        # The size stopped being sold between validation and checkout.
-        return Response(
-            {'detail': 'Este tamaño ya no está disponible para este peluche. Actualiza tu carrito.'},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
 
     return Response(
         {
@@ -92,16 +83,6 @@ def _read_items_prefetch():
     return Prefetch('items', queryset=OrderItem.objects.select_related(
         'peluch', 'size', 'color', 'huella_media', 'audio_media',
     ))
-
-
-def _prefetch_order_detail(order):
-    """Load response relations on the instance returned by the mutation."""
-    prefetch_related_objects(
-        [order],
-        'payment',
-        _read_items_prefetch(),
-        Prefetch('status_history', queryset=OrderStatusHistory.objects.select_related('changed_by')),
-    )
 
 
 @api_view(['GET'])
@@ -167,7 +148,6 @@ def update_order_status(request, order_number: str):
         changed_by=request.user,
         notes=serializer.validated_data.get('notes', ''),
     )
-    _prefetch_order_detail(order)
     return Response(OrderDetailSerializer(order, context={'request': request}).data)
 
 
@@ -190,5 +170,4 @@ def update_order_tracking(request, order_number: str):
     order.shipping_carrier = serializer.validated_data.get('shipping_carrier', order.shipping_carrier)
     order.save(update_fields=['tracking_number', 'shipping_carrier', 'updated_at'])
 
-    _prefetch_order_detail(order)
     return Response(OrderDetailSerializer(order, context={'request': request}).data)
