@@ -1,6 +1,6 @@
 {
-  "effortLevel": "high",
-  "model": "sonnet",
+  "effortLevel": "xhigh",
+  "model": "claude-opus-5-5",
   "hooks": {
     "SessionStart": [
       {
