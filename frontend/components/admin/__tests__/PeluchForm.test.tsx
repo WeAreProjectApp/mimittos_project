@@ -205,6 +205,22 @@ describe('PeluchForm', () => {
     })
   })
 
+  it('says why the plush was not saved and keeps what the shop wrote', async () => {
+    // Fails if a slug that is taken shows the raw answer of the server, or leaves the form without its button.
+    ;(peluchAdminService.update as jest.Mock).mockRejectedValueOnce({
+      response: { status: 400, data: { slug: ['peluch with this slug already exists.'] } },
+    })
+    render(<PeluchForm existing={mockExisting} />)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Guardar cambios' }))
+
+    expect(
+      await screen.findByText('Ya hay otro peluche con ese slug. Cámbialo en «Slug (URL)» y guarda de nuevo.'),
+    ).toBeInTheDocument()
+    expect(screen.getByDisplayValue('Osito Coral')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeEnabled()
+  })
+
   it('shows JSON error when description textarea contains invalid JSON', async () => {
     render(<PeluchForm />)
     await waitFor(() => {
