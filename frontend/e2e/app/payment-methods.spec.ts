@@ -1,6 +1,7 @@
 import { test, expect } from '../test-with-coverage';
 import { waitForPageLoad } from '../fixtures';
 import {
+  ORDER_CONFIRMED_DISPLAY,
   PAYMENT_CARD_SUBMIT,
   PAYMENT_NEQUI_SUBMIT,
   PAYMENT_PSE_SUBMIT,
@@ -182,6 +183,47 @@ test.describe('Payment method submissions', () => {
     },
   );
 
+  // Bug caught: someone who mistypes their Nequi number reads a code in English and does not know what to fix.
+  test(
+    'should pay with Nequi after fixing the number that Wompi refused',
+    { tag: [...PAYMENT_NEQUI_SUBMIT, '@outcome:error'] },
+    async ({ page }) => {
+      await mockBaselinePaymentRoutes(page);
+      await page.route('**/api/payment/process/', (route) => {
+        const { phone_number: phone } = route.request().postDataJSON() as { phone_number: string };
+        return phone === '3009876543'
+          ? route.fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify({ status: 'APPROVED', redirect_url: '', wompi_id: 'wompi-nequi-3' }),
+            })
+          : route.fulfill({
+              status: 502,
+              contentType: 'application/json',
+              body: JSON.stringify({
+                detail: 'Error procesando el pago. Por favor intenta de nuevo.',
+                wompi_detail: "INPUT_VALIDATION_ERROR | {'payment_method': ['is invalid']}",
+              }),
+            });
+      });
+
+      await page.goto(`/payment?order=${ORDER_NUMBER}&deposit=64000`);
+      await waitForPageLoad(page);
+      await page.getByRole('button', { name: /Nequi/ }).click();
+      await page.getByPlaceholder('3001234567').fill('300987');
+      await page.getByRole('button', { name: /Pagar/ }).click();
+      await expect(
+        page.getByText('Wompi no aceptó el pago. Revisa tu número de celular Nequi, o intenta con otro método.'),
+      ).toBeVisible();
+
+      await page.getByPlaceholder('3001234567').fill('3009876543');
+      await page.getByRole('button', { name: /Pagar/ }).click();
+
+      await page.waitForURL(/\/order-confirmed\?order=/);
+      await expect(page).toHaveURL(new RegExp(`order=${ORDER_NUMBER}&confirmed=1`));
+    },
+  );
+
   test(
     'should submit Nequi payment with phone and reach order-confirmed',
     { tag: [...PAYMENT_NEQUI_SUBMIT] },
@@ -215,6 +257,73 @@ test.describe('Payment method submissions', () => {
       expect(body.phone_number).toBe('3009876543');
 
       await page.waitForURL(/\/order-confirmed\?order=/);
+    },
+  );
+
+  // Bug caught: someone whose Nequi approval takes longer than the countdown reads that it was rejected, and pays again.
+  test(
+    'should lead to the order status when Nequi has not answered',
+    { tag: [...PAYMENT_NEQUI_SUBMIT, '@outcome:failure'] },
+    async ({ page }) => {
+      await page.clock.install();
+      await mockBaselinePaymentRoutes(page);
+      await page.route('**/api/payment/process/', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 'PENDING', redirect_url: '', wompi_id: 'wompi-nequi-2' }),
+        }),
+      );
+      await page.route('**/api/payment/check/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            status: 'pending',
+            order_status: 'pending_payment',
+            synced: false,
+            wompi_status_message: '',
+            payment_method_type: 'NEQUI',
+            amount_in_cents: 6400000,
+          }),
+        }),
+      );
+      await page.route('**/api/orders/track/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            order_number: ORDER_NUMBER,
+            status: 'pending_payment',
+            payment_status: 'pending',
+            tracking_number: '',
+            shipping_carrier: '',
+            checkout_url: '',
+            created_at: '2026-04-20T10:00:00Z',
+            updated_at: '2026-04-20T10:00:00Z',
+            customer_name: 'Ana Garcia',
+            address: 'Calle 50 # 40-20',
+            city: 'Bogotá',
+            department: 'Cundinamarca',
+            items: [],
+          }),
+        }),
+      );
+
+      await page.goto(`/payment?order=${ORDER_NUMBER}&deposit=64000`);
+      await waitForPageLoad(page);
+
+      await page.getByRole('button', { name: /Nequi/ }).click();
+      await page.getByPlaceholder('3001234567').fill('3009876543');
+      await page.getByRole('button', { name: /Pagar/ }).click();
+      await expect(page.getByText('Esperando aprobación en Nequi')).toBeVisible();
+
+      await page.clock.fastForward('05:00');
+      await expect(page.getByText('Todavía no tenemos respuesta de Nequi')).toBeVisible();
+
+      await page.getByRole('link', { name: 'Ver estado del pedido' }).click();
+      await page.waitForURL(/\/tracking\?order=/);
+      await expect(page.getByRole('heading', { name: ORDER_NUMBER })).toBeVisible();
     },
   );
 
@@ -261,6 +370,32 @@ test.describe('Payment method submissions', () => {
       expect(body.user_legal_id).toBe('1023456789');
 
       await page.waitForURL(/pse-bank\.example\.com/);
+    },
+  );
+
+  // Bug caught: someone who wants to pay with PSE finds an empty bank list and no way to ask for it again.
+  test(
+    'should load the PSE banks after trying again',
+    { tag: [...PAYMENT_PSE_SUBMIT, '@outcome:failure'] },
+    async ({ page }) => {
+      await mockBaselinePaymentRoutes(page);
+      let banks: typeof pseBanks = [];
+      await page.route('**/api/payment/pse-banks/', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(banks) }),
+      );
+
+      await page.goto(`/payment?order=${ORDER_NUMBER}&deposit=64000`);
+      await waitForPageLoad(page);
+
+      await page.getByRole('button', { name: /^PSE/ }).click();
+      await expect(page.getByText('No pudimos cargar los bancos.')).toBeVisible();
+
+      // Wompi is back.
+      banks = pseBanks;
+      await page.getByRole('button', { name: 'Intentar de nuevo' }).click();
+      await page.getByRole('combobox').first().selectOption('1007');
+
+      await expect(page.getByRole('combobox').first()).toHaveValue('1007');
     },
   );
 
@@ -357,6 +492,43 @@ test.describe('Payment method submissions', () => {
       expect(body.user_type).toBeUndefined();
 
       await page.waitForURL(/bancolombia\.example\.com/);
+    },
+  );
+
+  // Bug caught: someone who pays everything reads that it is half of the order.
+  test(
+    'should call it a full payment from the payment page to the confirmation',
+    { tag: [...ORDER_CONFIRMED_DISPLAY, '@outcome:success'] },
+    async ({ page }) => {
+      await mockBaselinePaymentRoutes(page);
+      let status = 'pending';
+      await page.route('**/api/payment/info/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ...paymentInfo, status, payment_mode: 'full', amount_paid_now: 115200, balance_amount: 0 }),
+        }),
+      );
+      await page.route('**/api/payment/process/', (route) => {
+        status = 'approved';
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 'APPROVED', redirect_url: '', wompi_id: 'wompi-full-1' }),
+        });
+      });
+
+      await page.goto(`/payment?order=${ORDER_NUMBER}`);
+      await waitForPageLoad(page);
+
+      await expect(page.getByText('Pago completo', { exact: true })).toBeVisible();
+      await expect(page.getByText('Total del pedido: $115.200')).toBeVisible();
+
+      await page.getByRole('button', { name: /Bancolombia/ }).click();
+      await page.getByRole('button', { name: 'Pagar · $115.200' }).click();
+
+      await page.waitForURL(/\/order-confirmed\?order=/);
+      await expect(page.getByText('El pago completo fue acreditado.')).toBeVisible();
     },
   );
 });

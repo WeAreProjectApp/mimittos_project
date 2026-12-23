@@ -320,9 +320,6 @@
       "expectedSpecs": 1,
       "outcomes": [
         "success"
-      ],
-      "knownGaps": [
-        "Existing test ('should add multiple different peluches', frontend/e2e/app/cart.spec.ts:206-237) ends on `expect(itemCount).toBeGreaterThanOrEqual(1)` where itemCount comes from `[data-testid=\"cart-item\"]`, a selector that does not exist anywhere in frontend/app/cart/page.tsx (confirmed via grep + git log -S, same as cart-update-qty) — itemCount is always 0, so this assertion should fail whenever the catalog has >=2 seeded peluches (which ci.yml's seed step provides)."
       ]
     },
     "checkout-form-display": {
@@ -548,7 +545,7 @@
         "shared"
       ],
       "priority": "P2",
-      "description": "User enters an order number. Owner session or per-order capability loads the private timeline; missing or expired access opens email-code recovery, while unrelated request failure shows the generic tracking error.",
+      "description": "User enters an order number. Owner session or per-order capability loads the private timeline; missing or expired access opens email-code recovery, while unrelated request failure shows the generic tracking error. An unpaid order says that its payment is pending, was rejected or failed.",
       "expectedSpecs": 1,
       "outcomes": [
         "display",
@@ -734,7 +731,7 @@
         "staff"
       ],
       "priority": "P2",
-      "description": "Staff on /backoffice/pedidos views the initial paginated order table, its total order count, and status/tracking controls.",
+      "description": "Staff on /backoffice/pedidos views the initial paginated order table, its total order count, and status/tracking controls. A row opens the detail of the order, with the amount and the status of its online payment.",
       "expectedSpecs": 1,
       "outcomes": [
         "display",
@@ -821,6 +818,19 @@
       "expectedSpecs": 1,
       "outcomes": [
         "display"
+      ]
+    },
+    "contact-form-whatsapp": {
+      "name": "Write to the store from the contact form",
+      "module": "public",
+      "roles": [
+        "shared"
+      ],
+      "priority": "P2",
+      "description": "Visitor fills the form on /contact and presses 'Enviar por WhatsApp'; the store's WhatsApp chat opens in a new tab with the name, email, subject and message already written",
+      "expectedSpecs": 1,
+      "outcomes": [
+        "success"
       ]
     },
     "about-page-display": {
@@ -1030,7 +1040,7 @@
         "shared"
       ],
       "priority": "P1",
-      "description": "User submits payment for an already authorized order. The process request carries its per-order capability; expired access switches to recovery. Existing method-specific validation and provider failures remain visible.",
+      "description": "User submits payment for an already authorized order. The process request carries its per-order capability; expired access switches to recovery. Existing method-specific validation and provider failures remain visible. When Nequi has not answered after five minutes, the confirmation says so, links to the order status and keeps checking.",
       "expectedSpecs": 1,
       "outcomes": [
         "success",

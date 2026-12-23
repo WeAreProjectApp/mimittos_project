@@ -3,11 +3,13 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 
 import { paymentService, type AcceptanceTokens, type PaymentInfo, type PseBank } from '@/lib/services/paymentService'
 import OrderAccessRecovery from '@/components/orders/OrderAccessRecovery'
+import { paymentErrorMessage } from '@/lib/utils/paymentError'
 import { forgetOrderAccess, isOrderAccessRequired } from '@/lib/utils/orderAccess'
+import { onlinePaymentLabel, orderTotal } from '@/lib/utils/pricing'
 
 type Method = 'CARD' | 'NEQUI' | 'PSE' | 'BANCOLOMBIA_TRANSFER'
 
@@ -124,6 +126,7 @@ function PaymentContent() {
 
   // PSE / Bancolombia shared
   const [banks, setBanks] = useState<PseBank[]>([])
+  const [banksFailed, setBanksFailed] = useState(false)
   const [bankCode, setBankCode] = useState('')
   const [userType, setUserType] = useState(0)
   const [idType, setIdType] = useState('CC')
@@ -167,18 +170,35 @@ function PaymentContent() {
     return () => { cancelled = true }
   }, [orderNumber, router, accessAttempt])
 
+  const loadBanks = useCallback(() => {
+    setBanksFailed(false)
+    paymentService.getPseBanks()
+      .then((list) => {
+        // The server answers with an empty list when Wompi does not send the banks.
+        if (list.length === 0) setBanksFailed(true)
+        else setBanks(list)
+      })
+      .catch(() => setBanksFailed(true))
+  }, [])
+
   useEffect(() => {
-    if (selected === 'PSE') {
-      if (banks.length === 0) {
-        paymentService.getPseBanks().then(setBanks).catch(() => {})
-      }
+    if (selected === 'PSE' && banks.length === 0) loadBanks()
+  }, [selected, banks.length, loadBanks])
+
+  // Going back from the bank can restore this page as it was left, with the button off.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setLoading(false)
     }
-  }, [selected, banks.length])
+    window.addEventListener('pageshow', onPageShow)
+    return () => window.removeEventListener('pageshow', onPageShow)
+  }, [])
 
   const deposit = info?.amount_paid_now ?? info?.deposit_amount ?? amountParam
 
   async function handleSubmit() {
     if (!selected || !orderNumber || !info || accessRequired) return
+    let leaving = false
     setLoading(true)
     setError('')
 
@@ -232,6 +252,8 @@ function PaymentContent() {
         : ''
 
       if (result.status === 'APPROVED' || result.status === 'PENDING') {
+        // The button stays off until the next page opens: another tap would start another payment.
+        leaving = true
         if (result.redirect_url) {
           window.location.href = result.redirect_url
         } else {
@@ -252,14 +274,9 @@ function PaymentContent() {
         setAccessRequired(true)
         return
       }
-      const msg =
-        err?.response?.data?.wompi_detail ||
-        err?.response?.data?.detail ||
-        err?.message ||
-        'Error procesando el pago. Por favor intenta de nuevo.'
-      setError(msg)
+      setError(paymentErrorMessage(err, selected))
     } finally {
-      setLoading(false)
+      if (!leaving) setLoading(false)
     }
   }
 
@@ -317,14 +334,14 @@ function PaymentContent() {
               </div>
               {deposit > 0 && (
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: 11, color: 'var(--gray-warm)', marginBottom: 2 }}>Abono (50%)</div>
+                  <div style={{ fontSize: 11, color: 'var(--gray-warm)', marginBottom: 2 }}>{onlinePaymentLabel(info.payment_mode)}</div>
                   <div style={{ fontFamily: "'Quicksand', sans-serif", fontWeight: 800, color: 'var(--terracotta)', fontSize: 22 }}>{fmt(deposit)}</div>
                 </div>
               )}
             </div>
             {info?.total_amount && info.total_amount > 0 && (
               <div style={{ borderTop: '1px dashed rgba(27,42,74,.1)', paddingTop: 10, display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--gray-warm)' }}>
-                <span>Total del pedido: <b style={{ color: 'var(--navy)' }}>{fmt(info.total_amount)}</b></span>
+                <span>Total del pedido: <b style={{ color: 'var(--navy)' }}>{fmt(orderTotal(info))}</b>{info.shipping_amount > 0 && ' (con envío)'}</span>
                 <span>Saldo al recibir: <b style={{ color: 'var(--navy)' }}>{fmt(info.balance_amount)}</b></span>
               </div>
             )}
@@ -425,13 +442,21 @@ function PaymentContent() {
             <div style={field}>
               <label style={lbl}>Banco</label>
               <select value={bankCode} onChange={(e) => setBankCode(e.target.value)} style={inp}>
-                <option value="">— Selecciona tu banco —</option>
+                <option value="">{banks.length > 0 || banksFailed ? '— Selecciona tu banco —' : 'Cargando bancos...'}</option>
                 {banks.map((b) => (
                   <option key={b.financial_institution_code} value={b.financial_institution_code}>
                     {b.financial_institution_name}
                   </option>
                 ))}
               </select>
+              {banksFailed && banks.length === 0 && (
+                <p role="alert" style={{ fontSize: 13, color: '#c23b3b', margin: 0 }}>
+                  No pudimos cargar los bancos.{' '}
+                  <button type="button" onClick={loadBanks} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--coral)', fontFamily: 'inherit', fontSize: 'inherit', fontWeight: 700, cursor: 'pointer' }}>
+                    Intentar de nuevo
+                  </button>
+                </p>
+              )}
             </div>
 
             <div style={field}>

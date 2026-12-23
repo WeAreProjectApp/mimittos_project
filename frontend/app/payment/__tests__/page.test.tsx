@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from '@jest/globals'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Suspense } from 'react'
 
@@ -32,6 +32,7 @@ const mockUseRouter = useRouter as unknown as jest.Mock
 const mockGetInfo = paymentService.getInfo as jest.Mock
 const mockGetAcceptanceTokens = paymentService.getAcceptanceTokens as jest.Mock
 const mockGetPseBanks = paymentService.getPseBanks as jest.Mock
+const mockProcessNequi = paymentService.processNequi as jest.Mock
 
 const mockPaymentInfo = {
   order_number: 'ORD-001',
@@ -68,9 +69,56 @@ describe('PaymentPage', () => {
     })
   })
 
+  it('says what to check, and lets the buyer pay again, when Wompi refuses the Nequi number', async () => {
+    // Fails if the buyer is left with a technical error, or with the pay button off.
+    const user = userEvent.setup()
+    ;(paymentService.processNequi as jest.Mock).mockRejectedValueOnce({
+      response: {
+        status: 502,
+        data: {
+          detail: 'Error procesando el pago. Por favor intenta de nuevo.',
+          wompi_detail: "INPUT_VALIDATION_ERROR | {'payment_method': ['is invalid']}",
+        },
+      },
+    })
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    await user.click(await screen.findByRole('button', { name: /Nequi/i }))
+    await user.click(screen.getByRole('button', { name: /^Pagar/ }))
+
+    expect(
+      await screen.findByText('Wompi no aceptó el pago. Revisa tu número de celular Nequi, o intenta con otro método.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Pagar/ })).toBeEnabled()
+  })
+
   it('renders Wompi security text', async () => {
     render(<Suspense fallback={null}><PaymentPage /></Suspense>)
     expect(await screen.findByText(/Pago seguro · Wompi/i)).toBeInTheDocument()
+  })
+
+  it.each([
+    { label: 'Pago completo', charged: '$115.200', amounts: { payment_mode: 'full', amount_paid_now: 115200, balance_amount: 0 } },
+    { label: 'Abono', charged: '$38.400', amounts: { payment_mode: 'deposit', amount_paid_now: 38400, deposit_amount: 38400, balance_amount: 89600 } },
+  ])('announces the charge as $label', async ({ label, charged, amounts }) => {
+    // Fails if someone who pays everything reads that it is half of the order, or a 30% deposit is announced as 50%.
+    mockGetInfo.mockResolvedValue({ ...mockPaymentInfo, ...amounts })
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    expect((await screen.findByText(label)).parentElement).toHaveTextContent(`${label}${charged}`)
+  })
+
+  it.each([
+    { payment: 'a deposit', amounts: { payment_mode: 'deposit', amount_paid_now: 100000, balance_amount: 115000 }, total: 'Total del pedido: $215.000 (con envío)' },
+    { payment: 'a full payment', amounts: { payment_mode: 'full', amount_paid_now: 205000, balance_amount: 0 }, total: 'Total del pedido: $205.000 (con envío)' },
+  ])('shows a total that adds up when the customer makes $payment', async ({ amounts, total }) => {
+    // Fails if the total leaves out the shipping or the discount, and does not match what the customer pays.
+    mockGetInfo.mockResolvedValue({
+      ...mockPaymentInfo, total_amount: 200000, deposit_amount: 100000, shipping_amount: 15000, ...amounts,
+    })
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    expect(await screen.findByText(/Total del pedido/)).toHaveTextContent(total)
   })
 
   it('offers only NIT as document type for a legal entity in PSE', async () => {
@@ -114,6 +162,45 @@ describe('PaymentPage', () => {
     expect(screen.queryByRole('option', { name: 'NIT' })).not.toBeInTheDocument()
   })
 
+  it.each([
+    { failure: 'an empty list', answer: () => Promise.resolve([]) },
+    { failure: 'a lost connection', answer: () => Promise.reject(new Error('Network Error')) },
+  ])('loads the PSE banks on a second try after $failure', async ({ answer }) => {
+    // Fails if someone who wants to pay with PSE is left with an empty bank list and no way to ask for it again.
+    mockGetPseBanks.mockImplementationOnce(answer).mockResolvedValueOnce([
+      { financial_institution_code: '1007', financial_institution_name: 'Bancolombia' },
+    ])
+    const user = userEvent.setup()
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    await user.click(await screen.findByRole('button', { name: /PSE/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos cargar los bancos.')
+
+    await user.click(screen.getByRole('button', { name: 'Intentar de nuevo' }))
+
+    expect(await screen.findByRole('option', { name: 'Bancolombia' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps the PSE banks when a slower, empty answer arrives after them', async () => {
+    // Fails if the banks someone is choosing from disappear because an older request came back empty.
+    let answerSlowRequest: (list: unknown[]) => void = () => {}
+    mockGetPseBanks
+      .mockImplementationOnce(() => new Promise((resolve) => { answerSlowRequest = resolve }))
+      .mockResolvedValueOnce([{ financial_institution_code: '1007', financial_institution_name: 'Bancolombia' }])
+    const user = userEvent.setup()
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    await user.click(await screen.findByRole('button', { name: /PSE/i }))
+    await user.click(screen.getByRole('button', { name: /Nequi/i }))
+    await user.click(screen.getByRole('button', { name: /PSE/i }))
+    await screen.findByRole('option', { name: 'Bancolombia' })
+    await act(async () => { answerSlowRequest([]) })
+
+    expect(screen.getByRole('option', { name: 'Bancolombia' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('shows recovery without loading Wompi when order access is rejected', async () => {
     // Fails if a private payment page contacts Wompi before its order access is verified.
     mockGetInfo.mockRejectedValue({ response: { status: 403, data: { code: 'order_access_required' } } })
@@ -123,5 +210,41 @@ describe('PaymentPage', () => {
     expect(await screen.findByTestId('order-access-recovery')).toBeInTheDocument()
     // quality: allow-mock-only (there is no public UI for a Wompi bootstrap request)
     expect(mockGetAcceptanceTokens).not.toHaveBeenCalled()
+  })
+
+  describe('after a payment is accepted', () => {
+    const payWithNequi = async () => {
+      const user = userEvent.setup()
+      const push = jest.fn()
+      mockUseRouter.mockReturnValue({ push, replace: jest.fn() })
+      mockProcessNequi.mockResolvedValue({ status: 'PENDING', redirect_url: '', wompi_id: 'wompi-nequi-1' })
+      render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+      await user.click(await screen.findByRole('button', { name: /Nequi/i }))
+      await user.click(screen.getByRole('button', { name: /^Pagar/ }))
+      await waitFor(() => expect(push).toHaveBeenCalledWith('/order-confirmed?order=ORD-001'))
+      // Let the page settle: the next one has been requested and has not opened yet.
+      await act(async () => {})
+    }
+
+    it('keeps the pay button off while the next page opens', async () => {
+      // Fails if another tap on a slow phone can start a second payment.
+      await payWithNequi()
+
+      expect(screen.getByRole('button', { name: 'Procesando...' })).toBeDisabled()
+    })
+
+    it('turns the pay button on again when the browser restores the page', async () => {
+      // Fails if going back from the bank leaves the customer unable to pay.
+      await payWithNequi()
+      const restored = new Event('pageshow')
+      Object.defineProperty(restored, 'persisted', { value: true })
+
+      act(() => {
+        window.dispatchEvent(restored)
+      })
+
+      expect(screen.getByRole('button', { name: /^Pagar/ })).toBeEnabled()
+    })
   })
 })

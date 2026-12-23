@@ -1,5 +1,5 @@
 import { test, expect } from '../test-with-coverage';
-import { waitForPageLoad, testCheckoutData } from '../fixtures';
+import { addToCart, waitForPageLoad, testCheckoutData } from '../fixtures';
 import { PURCHASE_COMPLETE_FLOW, PURCHASE_MULTIPLE_ITEMS, PURCHASE_DISABLED_EMPTY_CART, PURCHASE_LOADING_STATE, HOME_PRODUCT_CAROUSEL } from '../helpers/flow-tags';
 
 // quality: disable too_many_assertions (multi-step purchase flow requires asserting each navigation step)
@@ -95,43 +95,20 @@ test.describe('Complete Purchase Flow', () => {
     }
   });
 
-  test('should handle multiple peluches in cart during checkout', { tag: [...PURCHASE_MULTIPLE_ITEMS] }, async ({ page }) => {
-    await page.goto('/catalog');
-    await waitForPageLoad(page);
+  test('should handle multiple peluches in cart during checkout', { tag: [...PURCHASE_MULTIPLE_ITEMS, '@outcome:success'] }, async ({ page }) => {
+    const firstTitle = await addToCart(page, 0);
+    const secondTitle = await addToCart(page, 1);
 
-    // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-    const peluchCards = page.locator('a[href^="/peluches/"]');
-    const count = await peluchCards.count();
+    await page.goto('/checkout');
 
-    if (count >= 2) {
-      // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-      await peluchCards.nth(0).click();
-      await waitForPageLoad(page);
-      const addBtn0 = page.getByRole('button', { name: /Agregar/i });
-      if (await addBtn0.isVisible()) { await addBtn0.click(); await page.waitForLoadState('domcontentloaded'); }
+    // The order appears once the page has read the saved cart: from then on it answers to clicks.
+    await expect(page.getByText(firstTitle, { exact: true })).toBeVisible();
+    await expect(page.getByText(secondTitle, { exact: true })).toBeVisible();
+    await expect(page.locator('text=Subtotal')).toBeVisible();
 
-      await page.goto('/catalog');
-      await waitForPageLoad(page);
+    await page.getByRole('checkbox').check();
 
-      // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-      await peluchCards.nth(1).click();
-      await waitForPageLoad(page);
-      const addBtn1 = page.getByRole('button', { name: /Agregar/i });
-      if (await addBtn1.isVisible()) { await addBtn1.click(); await page.waitForLoadState('domcontentloaded'); }
-
-      await page.goto('/checkout');
-      await waitForPageLoad(page);
-
-      await expect(page.locator('text=Subtotal')).toBeVisible();
-
-      const termsCheckbox = page.locator('input[type="checkbox"]');
-      if (await termsCheckbox.isVisible()) {
-        await termsCheckbox.click();
-      }
-
-      const submitBtn = page.locator('button[type="submit"]');
-      await expect(submitBtn).toBeEnabled();
-    }
+    await expect(page.locator('button[type="submit"]')).toBeEnabled();
   });
 
   test('should disable checkout button when cart is empty', { tag: [...PURCHASE_DISABLED_EMPTY_CART, '@outcome:display'] }, async ({ page }) => {
@@ -152,32 +129,19 @@ test.describe('Complete Purchase Flow', () => {
   });
 
   test('should show loading state during form submission', { tag: [...PURCHASE_LOADING_STATE] }, async ({ page }) => {
-    await page.goto('/catalog');
-    await waitForPageLoad(page);
+    const title = await addToCart(page);
 
-    // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-    const peluchCards = page.locator('a[href^="/peluches/"]');
-    const count = await peluchCards.count();
+    await page.goto('/checkout');
 
-    if (count > 0) {
-      // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-      await peluchCards.first().click();
-      await waitForPageLoad(page);
-      const addBtn = page.getByRole('button', { name: /Agregar/i });
-      if (await addBtn.isVisible()) { await addBtn.click(); await page.waitForLoadState('domcontentloaded'); }
+    // The order appears once the page has read the saved cart: from then on it answers to clicks.
+    await expect(page.getByText(title, { exact: true })).toBeVisible();
+    await page.getByRole('checkbox').check();
 
-      await page.goto('/checkout');
-      await waitForPageLoad(page);
+    const submitBtn = page.locator('button[type="submit"]');
+    await expect(submitBtn).toBeEnabled();
 
-      const termsCheckbox = page.locator('input[type="checkbox"]');
-      if (await termsCheckbox.isVisible()) { await termsCheckbox.click(); }
-
-      const submitBtn = page.locator('button[type="submit"]');
-      await expect(submitBtn).toBeEnabled();
-
-      await submitBtn.click();
-      // Loading text may appear briefly before navigation or error
-      await page.waitForURL(/.*/, { timeout: 5000 }).catch(() => {});
-    }
+    await submitBtn.click();
+    // Loading text may appear briefly before navigation or error
+    await page.waitForURL(/.*/, { timeout: 5000 }).catch(() => {});
   });
 });

@@ -63,6 +63,26 @@ describe('OrderConfirmedPage', () => {
     expect(screen.getByText(/Pago confirmado/i)).toBeInTheDocument()
   })
 
+  it('confirms a full payment as such', async () => {
+    // Fails if someone who paid everything reads that only half of it arrived.
+    mockGetInfo.mockResolvedValue({ ...paymentInfo, status: 'approved', payment_mode: 'full', amount_paid_now: 128000, balance_amount: 0 })
+
+    render(<Suspense fallback={null}><OrderConfirmedPage /></Suspense>)
+
+    expect(await screen.findByText('El pago completo fue acreditado.')).toBeInTheDocument()
+    expect(screen.getByText('Tu pago fue procesado exitosamente. Comenzaremos a producir tu peluche muy pronto.')).toBeInTheDocument()
+  })
+
+  it('confirms a deposit without inventing its percentage', async () => {
+    // Fails if a 30% deposit is confirmed as 50%.
+    mockGetInfo.mockResolvedValue({ ...paymentInfo, status: 'approved', amount_paid_now: 38400, balance_amount: 89600 })
+
+    render(<Suspense fallback={null}><OrderConfirmedPage /></Suspense>)
+
+    expect(await screen.findByText('El abono fue acreditado.')).toBeInTheDocument()
+    expect(screen.getByText('Tu abono fue procesado exitosamente. Comenzaremos a producir tu peluche muy pronto.')).toBeInTheDocument()
+  })
+
   it('retains the cart after an access-required response', async () => {
     // Fails if a rejected private page hides recovery or discards products before authorization.
     const retainedItem = { peluch_id: 1, size_id: 1, color_id: 1, quantity: 2 }
@@ -97,5 +117,47 @@ describe('OrderConfirmedPage', () => {
     // quality: allow-mock-only (the absence of further private polling is observable only at its service boundary)
     expect(mockCheckStatus).toHaveBeenCalledTimes(1)
     expect(useCartStore.getState().items).toEqual([retainedItem])
+  })
+
+  const nequiPending = {
+    status: 'pending', order_status: 'pending_payment', synced: false, wompi_status_message: '',
+    payment_method_type: 'NEQUI', amount_in_cents: 12800000,
+  }
+  const minutesPass = (minutes: number) => act(async () => { await jest.advanceTimersByTimeAsync(minutes * 60_000) })
+  // Leaves the page counting down, with Nequi still silent.
+  const waitForNequi = async () => {
+    mockGetInfo.mockResolvedValue(paymentInfo)
+    mockCheckStatus.mockResolvedValue(nequiPending)
+    jest.useFakeTimers()
+    render(<Suspense fallback={null}><OrderConfirmedPage /></Suspense>)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    await act(async () => { await jest.advanceTimersByTimeAsync(1_500) })
+  }
+
+  it('confirms a Nequi payment that is approved after the countdown', async () => {
+    // Fails if the page gives up after five minutes, or calls the payment rejected and the customer pays again.
+    await waitForNequi()
+    await minutesPass(6)
+
+    expect(screen.getByText('Todavía no tenemos respuesta de Nequi')).toBeInTheDocument()
+    expect(screen.getByText('Si ya aprobaste el cobro, no pagues de nuevo: te avisaremos por correo cuando se confirme.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ver estado del pedido' })).toHaveAttribute('href', '/tracking?order=ORD-001')
+
+    mockCheckStatus.mockResolvedValue({ ...nequiPending, status: 'approved', synced: true })
+    await minutesPass(1)
+
+    expect(screen.getByText('¡Pedido confirmado!')).toBeInTheDocument()
+  })
+
+  it('stops asking about a Nequi payment half an hour after the countdown', async () => {
+    // Fails if a forgotten tab keeps the server asking Wompi for ever.
+    await waitForNequi()
+    await minutesPass(36)
+    const asked = mockCheckStatus.mock.calls.length
+
+    await minutesPass(60)
+
+    // quality: allow-mock-only (the absence of further private polling is observable only at its service boundary)
+    expect(mockCheckStatus).toHaveBeenCalledTimes(asked)
   })
 })

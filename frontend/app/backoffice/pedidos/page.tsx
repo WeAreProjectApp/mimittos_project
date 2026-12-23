@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 
 import { orderService } from '@/lib/services/orderService'
 import { itemSizeLabel, itemSizeCm, itemColorName, itemColorHex } from '@/lib/utils/orderItemDisplay'
+import { onlinePaymentAmount } from '@/lib/utils/pricing'
 import type { OrderDetail, OrderItemRead, OrderListItem, OrderStatus, PaginatedResponse } from '@/lib/types'
 
 const ORDERS_PAGE_SIZE = 100
@@ -45,6 +46,14 @@ const HUELLA_TYPE_LABELS: Record<string, string> = {
 const PAYMENT_MODE_LABELS: Record<string, string> = {
   deposit: 'Anticipo (contraentrega)',
   full: 'Pago completo',
+}
+
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  pending: 'Pendiente',
+  approved: 'Aprobado',
+  declined: 'Rechazado',
+  voided: 'Anulado',
+  error: 'Con error',
 }
 
 function fmt(n: number) { return '$' + n.toLocaleString('es-CO') }
@@ -230,7 +239,10 @@ export default function PedidosAdminPage() {
                     </span>
                   </td>
                   <td style={{ ...tdStyle, fontWeight: 700, color: 'var(--terracotta)', whiteSpace: 'nowrap' }}>{fmt(o.total_amount)}</td>
-                  <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>{fmt(o.deposit_amount)}</td>
+                  <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
+                    {fmt(onlinePaymentAmount(o))}
+                    {o.payment_mode === 'full' && <div style={{ fontSize: 11, color: 'var(--gray-warm)' }}>Eligió pago completo</div>}
+                  </td>
                   <td style={{ ...tdStyle, color: 'var(--gray-warm)', whiteSpace: 'nowrap' }}>{fmtDate(o.created_at)}</td>
                   <td style={tdStyle} onClick={(e) => e.stopPropagation()}>
                     <select
@@ -326,11 +338,13 @@ function OrderDetailModal({
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 6, fontSize: 13 }}>
                 <Field label="Subtotal productos" value={fmt(detail.total_amount)} />
                 <Field label="Envío" value={fmt(detail.shipping_amount)} />
-                <Field label="Descuento (pago completo)" value={detail.discount_amount > 0 ? `- ${fmt(detail.discount_amount)}` : '—'} />
+                {/* The server keeps the discount of a full payment even when the customer chose a deposit */}
+                <Field label="Descuento (pago completo)" value={detail.payment_mode === 'full' && detail.discount_amount > 0 ? `- ${fmt(detail.discount_amount)}` : '—'} />
                 <Field label="Modo de pago" value={PAYMENT_MODE_LABELS[detail.payment_mode] ?? detail.payment_mode} />
-                <Field label="Pagado ahora (Wompi)" value={fmt(detail.amount_paid_now)} />
+                {/* Orders older than `amount_paid_now` hold 0 there, and all of them are deposits */}
+                <Field label="Pago en línea (Wompi)" value={fmt(detail.payment_mode === 'full' ? detail.amount_paid_now : detail.deposit_amount)} />
                 <Field label="Saldo pendiente" value={fmt(detail.balance_amount)} />
-                <Field label="Estado de pago" value={detail.payment?.status ?? '—'} />
+                <Field label="Estado de pago" value={detail.payment ? PAYMENT_STATUS_LABELS[detail.payment.status] ?? detail.payment.status : '—'} />
                 <Field label="Guía / transportadora" value={detail.tracking_number ? `${detail.tracking_number}${detail.shipping_carrier ? ` (${detail.shipping_carrier})` : ''}` : '—'} />
               </div>
             </section>

@@ -45,9 +45,7 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
 
       - name: Install system dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq pkg-config default-libmysqlclient-dev ffmpeg
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/install-system-packages.sh" pkg-config default-libmysqlclient-dev ffmpeg
 
       - name: Install Python dependencies
         run: pip install -r requirements.txt
@@ -161,9 +159,7 @@ jobs:
           cache-dependency-path: backend/requirements.txt
 
       - name: Install system dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq pkg-config default-libmysqlclient-dev ffmpeg
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/install-system-packages.sh" pkg-config default-libmysqlclient-dev ffmpeg
 
       - name: Create backend venv and install deps
         working-directory: backend

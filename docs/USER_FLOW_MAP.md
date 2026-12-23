@@ -68,6 +68,7 @@ Use this document to understand each flow's steps, branching conditions, role re
 | `backoffice-category-management` | Category Management | backoffice | P3 | staff | `/backoffice/categorias` |
 | `backoffice-user-management` | User Management | backoffice | P3 | staff | `/backoffice/usuarios` |
 | `contact-page-display` | Contact Page | public | P4 | shared | `/contact` |
+| `contact-form-whatsapp` | Write to the Store from the Contact Form | public | P2 | shared | `/contact` |
 | `about-page-display` | About Page | public | P4 | shared | `/about` |
 | `terms-page-display` | Terms Page | public | P4 | shared | `/terms` |
 | `catalog-filter-by-size` | Filter Catalog by Size | catalog | P2 | shared | `/catalog` |
@@ -741,6 +742,7 @@ The per-product huella cost is retained.
 | Browser storage unavailable | Access remains usable in the current page session |
 | Unrelated tracking failure | Generic tracking error |
 | Authorized | Timeline, shipping details, items and payment status render |
+| Unpaid order | A notice says that the payment is pending, was rejected or failed. It offers no payment link |
 
 ---
 
@@ -900,6 +902,7 @@ denial stops further status checks and returns to recovery.
 3. La tabla muestra las filas de esa página, el total del servidor y `Página 1 de N`.
 4. Staff clicks a status dropdown on a row → `PATCH /api/orders/{number}/status/` updates the status.
 5. Staff enters a tracking number → `PATCH /api/orders/{number}/tracking/` saves carrier + guide.
+6. Staff clicks a row → `GET /api/orders/{number}/` opens its detail, with the amount and the status of the online payment. The discount shows only when the customer paid everything.
 
 **Branching conditions:**
 
@@ -1019,6 +1022,24 @@ El bloqueo administrativo tiene precedencia sobre la verificación. La verificac
 1. User navigates to `/contact`.
 2. Page renders contact information or a contact form.
 3. Content may be loaded from `contentService.get('contact_info')`.
+
+---
+
+### contact-form-whatsapp
+
+| Field | Value |
+|-------|-------|
+| **Priority** | P2 |
+| **Roles** | shared |
+| **Frontend route** | `/contact` |
+| **API endpoints** | None (the message leaves through WhatsApp) |
+
+**Steps:**
+
+1. Visitor writes a name and a message on `/contact`; the email is optional and the subject comes from a list.
+2. Visitor presses "Enviar por WhatsApp".
+3. The store's WhatsApp chat opens in a new tab with everything already written. The visitor sends it from there.
+4. The form keeps the text, in case WhatsApp does not open on that device.
 
 ---
 
@@ -1244,7 +1265,7 @@ Private process sends X-Order-Access; an access denial clears the stale capabili
 | **Frontend route** | `/payment` |
 | **API endpoints** | `POST /api/payment/process/` (via `paymentService.processNequi`) |
 
-User selects the **Nequi** tab on `/payment`, enters the 10-digit Colombian phone number, and submits. `paymentService.processNequi` triggers a push notification to the user's phone for approval. On success navigates to `/order-confirmed`.
+User selects the **Nequi** tab on `/payment`, enters the 10-digit Colombian phone number, and submits. `paymentService.processNequi` triggers a push notification to the user's phone for approval. On success navigates to `/order-confirmed`. While Nequi has not answered, that page counts five minutes down and checks the status every 3 seconds. After the countdown it says that there is no answer yet, asks not to pay again, links to the order status, and keeps checking every 15 seconds for another half hour.
 
 ### payment-pse-submit
 
