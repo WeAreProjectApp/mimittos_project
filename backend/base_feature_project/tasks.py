@@ -212,37 +212,58 @@ def silk_reports_cleanup():
 # PELUCHELANDIA — EMAIL NOTIFICATION TASKS
 # ============================================================================
 
+def _send_or_hold(task, order_id: int, *, status: str, held: bool, notify, label: str) -> None:
+    """Send a status email, or queue it again for when the order can receive it.
+
+    An order gets at most one automated email a day. The one that comes too soon waits
+    for its turn. It is dropped only if the order has moved on, because then what it
+    says is no longer true.
+    """
+    from base_feature_app.models import Order
+    from base_feature_app.services.notification_service import automated_email_wait
+
+    order = Order.objects.filter(id=order_id).first()
+    if order is None:
+        order_logger.warning('Order %s not found for %s email.', order_id, label)
+        return
+    if held and order.status != status:
+        order_logger.info('Order %s moved on: its held %s email was dropped.', order_id, label)
+        return
+    wait = automated_email_wait(order)
+    if wait:
+        task.schedule((order_id,), {'held': True}, delay=wait.total_seconds())
+        return
+    notify(order)
+
+
 @db_task()
-def send_order_confirmation_email(order_id: int):
+def send_order_confirmation_email(order_id: int, held: bool = False):
     from base_feature_app.models import Order
     from base_feature_app.services.notification_service import NotificationService
-    try:
-        order = Order.objects.get(id=order_id)
-        NotificationService.notify_order_confirmation(order)
-    except Order.DoesNotExist:
-        order_logger.warning('Order %s not found for confirmation email.', order_id)
+    _send_or_hold(
+        send_order_confirmation_email, order_id, status=Order.Status.PAYMENT_CONFIRMED, held=held,
+        notify=NotificationService.notify_order_confirmation, label='confirmation',
+    )
 
 
 @db_task()
-def send_production_started_email(order_id: int):
+def send_production_started_email(order_id: int, held: bool = False):
     from base_feature_app.models import Order
     from base_feature_app.services.notification_service import NotificationService
-    try:
-        order = Order.objects.get(id=order_id)
-        NotificationService.notify_production_started(order)
-    except Order.DoesNotExist:
-        order_logger.warning('Order %s not found for production email.', order_id)
+    _send_or_hold(
+        send_production_started_email, order_id, status=Order.Status.IN_PRODUCTION, held=held,
+        notify=NotificationService.notify_production_started, label='production',
+    )
 
 
 @db_task()
-def send_order_shipped_email(order_id: int):
+def send_order_shipped_email(order_id: int, held: bool = False):
     from base_feature_app.models import Order
     from base_feature_app.services.notification_service import NotificationService
-    try:
-        order = Order.objects.get(id=order_id)
-        NotificationService.notify_order_shipped(order)
-    except Order.DoesNotExist:
-        order_logger.warning('Order %s not found for shipped email.', order_id)
+    _send_or_hold(
+        send_order_shipped_email, order_id, status=Order.Status.SHIPPED, held=held,
+        notify=NotificationService.notify_order_shipped, label='shipped',
+    )
 
 
 @db_task()
