@@ -11,7 +11,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings
 from django_attachments.models import Attachment
 from easy_thumbnails.files import get_thumbnailer
-from PIL import Image
+from PIL import Image, ImageCms
 
 from base_feature_app.models import PersonalizationMedia
 from base_feature_app.tests.factories import PeluchFactory
@@ -25,6 +25,33 @@ def _jpeg_photo(width, height):
     buffer = io.BytesIO()
     Image.new('RGB', (width, height), TERRACOTTA).save(buffer, format='JPEG', quality=85)
     return SimpleUploadedFile('foto.jpg', buffer.getvalue(), content_type='image/jpeg')
+
+
+def _camera_photo(width, height):
+    """Build a JPEG with what a phone adds: rotation mark, camera name and colour profile."""
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Orientation: the phone was held upright.
+    exif[0x010F] = 'Phone camera'  # Make.
+    buffer = io.BytesIO()
+    Image.new('RGB', (width, height), TERRACOTTA).save(
+        buffer,
+        format='JPEG',
+        quality=85,
+        exif=exif,
+        icc_profile=ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB')).tobytes(),
+    )
+    return SimpleUploadedFile('IMG_0001.jpg', buffer.getvalue(), content_type='image/jpeg')
+
+
+def _text_named_as_photo():
+    """Build a text file that only claims to be a photo."""
+    return SimpleUploadedFile('foto.jpg', b'esto no es una foto', content_type='image/jpeg')
+
+
+def _photo_cut_in_half():
+    """Build a JPEG with a valid start and no end, like an interrupted upload."""
+    content = _jpeg_photo(1600, 1200).read()
+    return SimpleUploadedFile('foto.jpg', content[:len(content) // 2], content_type='image/jpeg')
 
 
 def _half_transparent_png(width, height):
@@ -68,6 +95,45 @@ def test_customer_jpeg_is_stored_within_the_size_limit(api_client, tmp_path, wid
 
 
 @pytest.mark.django_db
+def test_customer_camera_photo_is_stored_within_the_size_limit(api_client, tmp_path):
+    """A photo straight from a phone, with its camera data, is stored like any other JPEG."""
+    with override_settings(MEDIA_ROOT=str(tmp_path)):
+        response = api_client.post(
+            '/api/media/upload/',
+            {'file': _camera_photo(4032, 3024), 'media_type': 'huella_image'},
+            format='multipart',
+        )
+
+        assert response.status_code == 201
+        stored = _read_image(PersonalizationMedia.objects.get(pk=response.data['media_id']).file.path)
+
+    # Bug it catches: a library release that chokes on camera data or on the colour profile.
+    # The sides are compared sorted: which way the photo ends up facing is not checked here.
+    assert stored.format == 'JPEG'
+    assert sorted(stored.size) == [900, 1200]
+    assert stored.getpixel((stored.width // 2, stored.height // 2)) == pytest.approx(TERRACOTTA, abs=6)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    'build_upload', [_text_named_as_photo, _photo_cut_in_half], ids=['not-an-image', 'cut-in-half'],
+)
+def test_customer_damaged_photo_is_refused_and_leaves_nothing(api_client, tmp_path, build_upload):
+    """A damaged file is refused and leaves neither a record nor a file behind."""
+    with override_settings(MEDIA_ROOT=str(tmp_path)):
+        response = api_client.post(
+            '/api/media/upload/',
+            {'file': build_upload(), 'media_type': 'huella_image'},
+            format='multipart',
+        )
+
+    # Bug it catches: a damaged photo stored as if it were fine, or turned into a server error.
+    assert response.status_code == 400
+    assert PersonalizationMedia.objects.count() == 0
+    assert list(tmp_path.rglob('*')) == []
+
+
+@pytest.mark.django_db
 def test_customer_transparent_png_is_stored_on_white(api_client, tmp_path):
     """Transparent areas of a customer's PNG become white and the drawing keeps its colour."""
     with override_settings(MEDIA_ROOT=str(tmp_path)):
@@ -85,6 +151,25 @@ def test_customer_transparent_png_is_stored_on_white(api_client, tmp_path):
     assert stored.size == (1200, 800)
     assert stored.getpixel((300, 400)) == pytest.approx(WHITE, abs=6)
     assert stored.getpixel((900, 400)) == pytest.approx(TERRACOTTA, abs=6)
+
+
+@pytest.mark.django_db
+def test_large_hero_photo_is_stored_reduced(admin_client, tmp_path):
+    """The home page photo is stored as a JPEG of at most 1400 px per side."""
+    with override_settings(MEDIA_ROOT=str(tmp_path)):
+        response = admin_client.post(
+            '/api/content/hero-image/upload/', {'image': _jpeg_photo(4200, 2800)}, format='multipart',
+        )
+
+        assert response.status_code == 200
+        stored_files = list((tmp_path / 'site').glob('hero-*.jpg'))
+        assert [f'/media/site/{path.name}' for path in stored_files] == [response.data['image_url']]
+        stored = _read_image(stored_files[0])
+
+    # Bug it catches: a home page photo rejected, distorted or stored at full size.
+    assert stored.format == 'JPEG'
+    assert stored.size == (1400, 933)
+    assert stored.getpixel((700, 466)) == pytest.approx(TERRACOTTA, abs=6)
 
 
 @pytest.mark.django_db
