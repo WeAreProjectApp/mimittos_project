@@ -226,11 +226,29 @@ def test_notify_payment_review_sends_admin_email_when_configured(mock_mail, base
 @pytest.mark.parametrize(('reason', 'situation'), [
     ('duplicate_approval', 'que ya estaba pagado con otra transacción'),
     ('order_not_awaiting_payment', 'que ya no esperaba pago'),
-], ids=['duplicate_approval', 'order_not_awaiting_payment'])
+    ('earlier_attempt', 'que ya iba por otro intento de pago'),
+], ids=['duplicate_approval', 'order_not_awaiting_payment', 'earlier_attempt'])
 def test_notify_payment_review_explains_the_reason(mock_mail, base_order, reason, situation):
     NotificationService.notify_payment_review(base_order, 'MMT-REF-1', 'second-id', reason)
 
     assert situation in mock_mail.call_args.args[1]
+
+
+@pytest.mark.django_db
+@patch('base_feature_app.services.notification_service.send_mail')
+@override_settings(ADMIN_EMAIL='admin@peluchelandia.com')
+@pytest.mark.parametrize(('reason', 'what_happened', 'what_to_do'), [
+    ('duplicate_approval', 'No se modificó el pedido.', 'decide si corresponde reembolsarlo o reactivar el pedido.'),
+    ('earlier_attempt', 'El pedido quedó pagado con este cobro.', 'que no haya otro cobro aprobado del mismo pedido.'),
+])
+def test_payment_review_says_what_happened_and_what_to_do(mock_mail, base_order, reason, what_happened, what_to_do):
+    """Catches: staff told that the order did not change when this charge has just paid it."""
+    NotificationService.notify_payment_review(base_order, 'MMT-REF-1', 'second-id', reason)
+
+    body, html = mock_mail.call_args.args[1], mock_mail.call_args.kwargs['html_message']
+    assert what_happened in body
+    assert body.endswith(what_to_do)
+    assert what_happened in html
 
 
 @pytest.mark.django_db

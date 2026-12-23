@@ -517,6 +517,16 @@ def test_update_status_sends_email_after_commit(existing_order, mailoutbox, djan
     assert existing_order.order_number in mailoutbox[0].body
 
 
+@pytest.mark.django_db(transaction=True)
+@patch('base_feature_project.tasks.send_order_shipped_email', side_effect=ConnectionError)
+def test_update_status_outlives_a_task_queue_that_is_down(_queue_down, existing_order):
+    """The shop does not read an error about a status that was saved."""
+    OrderService.update_status(existing_order, Order.Status.SHIPPED)
+
+    existing_order.refresh_from_db()
+    assert existing_order.status == Order.Status.SHIPPED
+
+
 @pytest.mark.django_db
 def test_update_status_rolls_back_a_failed_history(existing_order, mailoutbox, django_capture_on_commit_callbacks):
     """Use a real NOT NULL violation, not a mocked history writer."""
