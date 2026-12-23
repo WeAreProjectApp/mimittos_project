@@ -175,10 +175,20 @@ function PaymentContent() {
     }
   }, [selected, banks.length])
 
+  // Going back from the bank can restore this page as it was left, with the button off.
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setLoading(false)
+    }
+    window.addEventListener('pageshow', onPageShow)
+    return () => window.removeEventListener('pageshow', onPageShow)
+  }, [])
+
   const deposit = info?.amount_paid_now ?? info?.deposit_amount ?? amountParam
 
   async function handleSubmit() {
     if (!selected || !orderNumber || !info || accessRequired) return
+    let leaving = false
     setLoading(true)
     setError('')
 
@@ -232,6 +242,8 @@ function PaymentContent() {
         : ''
 
       if (result.status === 'APPROVED' || result.status === 'PENDING') {
+        // The button stays off until the next page opens: another tap would start another payment.
+        leaving = true
         if (result.redirect_url) {
           window.location.href = result.redirect_url
         } else {
@@ -259,7 +271,7 @@ function PaymentContent() {
         'Error procesando el pago. Por favor intenta de nuevo.'
       setError(msg)
     } finally {
-      setLoading(false)
+      if (!leaving) setLoading(false)
     }
   }
 
