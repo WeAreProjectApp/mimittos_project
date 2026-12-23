@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from '@jest/globals'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Suspense } from 'react'
 
@@ -32,6 +32,7 @@ const mockUseRouter = useRouter as unknown as jest.Mock
 const mockGetInfo = paymentService.getInfo as jest.Mock
 const mockGetAcceptanceTokens = paymentService.getAcceptanceTokens as jest.Mock
 const mockGetPseBanks = paymentService.getPseBanks as jest.Mock
+const mockProcessNequi = paymentService.processNequi as jest.Mock
 
 const mockPaymentInfo = {
   order_number: 'ORD-001',
@@ -107,5 +108,41 @@ describe('PaymentPage', () => {
     expect(await screen.findByTestId('order-access-recovery')).toBeInTheDocument()
     // quality: allow-mock-only (there is no public UI for a Wompi bootstrap request)
     expect(mockGetAcceptanceTokens).not.toHaveBeenCalled()
+  })
+
+  describe('after a payment is accepted', () => {
+    const payWithNequi = async () => {
+      const user = userEvent.setup()
+      const push = jest.fn()
+      mockUseRouter.mockReturnValue({ push, replace: jest.fn() })
+      mockProcessNequi.mockResolvedValue({ status: 'PENDING', redirect_url: '', wompi_id: 'wompi-nequi-1' })
+      render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+      await user.click(await screen.findByRole('button', { name: /Nequi/i }))
+      await user.click(screen.getByRole('button', { name: /^Pagar/ }))
+      await waitFor(() => expect(push).toHaveBeenCalledWith('/order-confirmed?order=ORD-001'))
+      // Let the page settle: the next one has been requested and has not opened yet.
+      await act(async () => {})
+    }
+
+    it('keeps the pay button off while the next page opens', async () => {
+      // Fails if another tap on a slow phone can start a second payment.
+      await payWithNequi()
+
+      expect(screen.getByRole('button', { name: 'Procesando...' })).toBeDisabled()
+    })
+
+    it('turns the pay button on again when the browser restores the page', async () => {
+      // Fails if going back from the bank leaves the customer unable to pay.
+      await payWithNequi()
+      const restored = new Event('pageshow')
+      Object.defineProperty(restored, 'persisted', { value: true })
+
+      act(() => {
+        window.dispatchEvent(restored)
+      })
+
+      expect(screen.getByRole('button', { name: /^Pagar/ })).toBeEnabled()
+    })
   })
 })
