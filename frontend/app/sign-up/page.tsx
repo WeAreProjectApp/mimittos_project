@@ -33,6 +33,7 @@ function SignUpContent() {
   // verify step
   const [code, setCode] = useState('')
   const [resendCooldown, setResendCooldown] = useState(0)
+  const [resending, setResending] = useState(false)
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -125,11 +126,15 @@ function SignUpContent() {
 
   const onResend = async () => {
     if (resendCooldown > 0) return
+    setResending(true)
+    setError('')
     try {
       await resendVerification(pendingEmail)
       setResendCooldown(60)
-    } catch {
-      // silently ignore
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'No pudimos reenviar el código. Intenta de nuevo.')
+    } finally {
+      setResending(false)
     }
   }
 
@@ -185,8 +190,8 @@ function SignUpContent() {
             {resendCooldown > 0 ? (
               <span style={{ color: 'var(--gray-warm)' }}>Reenviar en {resendCooldown}s</span>
             ) : (
-              <button onClick={onResend} style={{ background: 'none', border: 'none', color: 'var(--coral)', fontWeight: 700, cursor: 'pointer', fontSize: 13, padding: 0 }}>
-                Reenviar código
+              <button onClick={onResend} disabled={resending} style={{ background: 'none', border: 'none', color: 'var(--coral)', fontWeight: 700, cursor: 'pointer', fontSize: 13, padding: 0 }}>
+                {resending ? 'Enviando...' : 'Reenviar código'}
               </button>
             )}
           </p>

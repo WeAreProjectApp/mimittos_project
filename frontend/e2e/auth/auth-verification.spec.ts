@@ -10,6 +10,8 @@ import {
   AUTH_FORGOT_PASSWORD_RESEND,
 } from '../helpers/flow-tags';
 
+const CODE_LIMIT_MESSAGE = 'Has alcanzado el límite de intentos o envíos. Inténtalo de nuevo más tarde.'
+
 async function clearResendCooldown(page: Page) {
   for (let remaining = 60; remaining > 1; remaining -= 1) {
     await expect(page.getByText(`Reenviar en ${remaining}s`)).toHaveText(`Reenviar en ${remaining}s`)
@@ -189,6 +191,43 @@ test(
   },
 )
 
+// Bug caught: someone who asks for another code keeps waiting for an email that was never sent.
+test(
+  'resending a verification code says why none was sent',
+  { tag: [...AUTH_RESEND_VERIFICATION_CODE, '@outcome:failure'] },
+  async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-10-02T00:00:00Z') })
+    await page.route('**/api/google-captcha/site-key/', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ site_key: null }) })
+    )
+    await page.route('**/api/sign_up/', (route) =>
+      route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ email: 'nueva@ejemplo.com' }) })
+    )
+    await page.route('**/api/resend_verification/', (route) =>
+      route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error: CODE_LIMIT_MESSAGE }) })
+    )
+
+    await page.goto('/sign-up')
+    await waitForPageLoad(page)
+    await page.clock.pauseAt(new Date('2026-10-02T01:00:00Z'))
+
+    await page.getByPlaceholder('Sofía').fill('María')
+    await page.getByPlaceholder('Martínez').fill('Rodríguez')
+    await page.getByPlaceholder('sofia@ejemplo.com').fill('nueva@ejemplo.com')
+    await page.getByPlaceholder('+57 300 000 0000').fill('+57 312 000 0001')
+    await page.getByPlaceholder('Mínimo 8 caracteres').fill('Segura@123')
+    await page.getByPlaceholder('Repite la contraseña').fill('Segura@123')
+    await page.getByTestId('signup-terms-toggle').click()
+    await page.getByRole('button', { name: /crear mi cuenta/i }).click()
+    await expect(page.getByPlaceholder('000000')).toBeVisible({ timeout: 10_000 })
+
+    await clearResendCooldown(page)
+    await page.getByRole('button', { name: 'Reenviar código' }).click()
+
+    await expect(page.getByText(CODE_LIMIT_MESSAGE)).toBeVisible()
+  },
+)
+
 test(
   'should resend passcode during forgot-password step 2',
   { tag: [...AUTH_FORGOT_PASSWORD_RESEND, '@outcome:success'] },
@@ -223,6 +262,34 @@ test(
     )
     await resendBtn.click()
     await resendRequest
+  },
+)
+
+// Bug caught: someone who asks for another passcode keeps waiting for an email that was never sent.
+test(
+  'should say why the passcode was not sent again',
+  { tag: [...AUTH_FORGOT_PASSWORD_RESEND, '@outcome:failure'] },
+  async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-10-02T00:00:00Z') })
+    await page.route('**/api/send_passcode/', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) })
+    )
+
+    await page.goto('/forgot-password')
+    await waitForPageLoad(page)
+    await page.clock.pauseAt(new Date('2026-10-02T01:00:00Z'))
+    await page.getByPlaceholder('tu@correo.com').fill('user@example.com')
+    await page.getByRole('button', { name: /Enviar código/i }).click()
+    await expect(page.getByPlaceholder('000000')).toBeVisible({ timeout: 10_000 })
+
+    await clearResendCooldown(page)
+    await page.unroute('**/api/send_passcode/')
+    await page.route('**/api/send_passcode/', (route) =>
+      route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error: CODE_LIMIT_MESSAGE }) })
+    )
+    await page.getByRole('button', { name: 'Reenviar código' }).click()
+
+    await expect(page.getByText(CODE_LIMIT_MESSAGE)).toBeVisible()
   },
 )
 

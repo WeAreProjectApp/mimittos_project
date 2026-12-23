@@ -19,6 +19,7 @@ export default function ForgotPasswordPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [resendCooldown, setResendCooldown] = useState(0)
+  const [resending, setResending] = useState(false)
 
   useEffect(() => {
     if (resendCooldown <= 0) return
@@ -54,11 +55,15 @@ export default function ForgotPasswordPage() {
 
   const onResend = async () => {
     if (resendCooldown > 0) return
+    setResending(true)
+    setError('')
     try {
       await sendPasswordResetCode(email)
       setResendCooldown(60)
-    } catch {
-      // silently ignore
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'No pudimos reenviar el código. Intenta de nuevo.')
+    } finally {
+      setResending(false)
     }
   }
 
@@ -236,8 +241,8 @@ export default function ForgotPasswordPage() {
                 {resendCooldown > 0 ? (
                   <span>Reenviar en {resendCooldown}s</span>
                 ) : (
-                  <button onClick={onResend} style={{ background: 'none', border: 'none', color: 'var(--coral)', fontWeight: 700, cursor: 'pointer', fontSize: 13, padding: 0 }}>
-                    Reenviar código
+                  <button onClick={onResend} disabled={resending} style={{ background: 'none', border: 'none', color: 'var(--coral)', fontWeight: 700, cursor: 'pointer', fontSize: 13, padding: 0 }}>
+                    {resending ? 'Enviando...' : 'Reenviar código'}
                   </button>
                 )}
               </p>
