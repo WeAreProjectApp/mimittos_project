@@ -27,6 +27,8 @@ REFUSED_STATUSES = (400, 401, 403, 404, 422)
 # The server cuts any request at 30 seconds. The address of the bank is waited for until this, counted from the start of the
 # request, so there is always time to close the attempt and to answer.
 BANK_ADDRESS_WAIT_SECONDS = 20
+# Plenty for a buyer: whoever needs more makes another order.
+MAX_ATTEMPTS = 10
 # How a charge ends, as Wompi calls it.
 ENDED = (
     WompiTransaction.Status.APPROVED, WompiTransaction.Status.DECLINED,
@@ -195,6 +197,8 @@ class WompiService:
                     raise PaymentRefused(PAYMENT_IN_PROGRESS if attempt.wompi_id else RESULT_UNKNOWN)
             if not answered:
                 raise PaymentRefused(RESULT_UNKNOWN)
+            if len(attempts) >= MAX_ATTEMPTS:
+                raise PaymentRefused(NOT_PAYABLE)
 
             number = len(attempts) + 1
             attempt = tx.attempts.create(reference=tx.reference if number == 1 else f'{tx.reference}-{number}')
