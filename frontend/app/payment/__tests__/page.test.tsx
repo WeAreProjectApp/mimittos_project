@@ -99,7 +99,7 @@ describe('PaymentPage', () => {
     await user.click(screen.getByRole('button', { name: /^Pagar/ }))
 
     expect(screen.getByText(notice)).toBeInTheDocument()
-    expect(paymentService.processNequi).not.toHaveBeenCalled()
+    expect(paymentService.processNequi).toHaveBeenCalledTimes(0)
   })
 
   it('offers CC and CE as document types for a natural person in PSE', async () => {
