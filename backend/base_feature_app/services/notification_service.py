@@ -17,6 +17,7 @@ COOLDOWN_HOURS = 24
 PAYMENT_REVIEW_SITUATIONS = {
     'duplicate_approval': 'ya estaba pagado con otra transacción',
     'order_not_awaiting_payment': 'ya no esperaba pago',
+    'earlier_attempt': 'ya iba por otro intento de pago',
 }
 
 
@@ -259,26 +260,32 @@ class NotificationService:
 
     @staticmethod
     def notify_payment_review(order: Order, reference: str, provider_id: str, reason: str) -> bool:
-        """Tell staff about an approved charge that the order could not absorb."""
+        """Tell staff about an approved charge that needs a person."""
         admin_email = getattr(settings, 'ADMIN_EMAIL', '')
         if not admin_email:
             return False
         situation = PAYMENT_REVIEW_SITUATIONS.get(reason, 'requiere revisión manual')
+        if reason == 'earlier_attempt':
+            outcome = 'El pedido quedó pagado con este cobro.'
+            what_to_do = 'Revisa en el panel de Wompi que no haya otro cobro aprobado del mismo pedido.'
+        else:
+            outcome = 'No se modificó el pedido.'
+            what_to_do = (
+                'Revisa el cobro en el panel de Wompi y decide si corresponde reembolsarlo o reactivar el pedido.'
+            )
         subject = f'Revisar pago Wompi — {order.order_number}'
         body = (
             f'Wompi aprobó la transacción {provider_id} (referencia {reference}) del pedido '
             f'{order.order_number}, que {situation}.\n\n'
-            f'Estado actual del pedido: {order.get_status_display()}. No se modificó el pedido.\n'
-            f'Revisa el cobro en el panel de Wompi y decide si corresponde reembolsarlo '
-            f'o reactivar el pedido.'
+            f'Estado actual del pedido: {order.get_status_display()}. {outcome}\n'
+            f'{what_to_do}'
         )
         frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:3000')
         html = render_email_html(
             heading=f'Revisar pago — {order.order_number}',
             paragraphs=[
                 f'Wompi aprobó un cobro del pedido {order.order_number}, que {situation}.',
-                'No se modificó el pedido. Revisa el cobro en el panel de Wompi y decide '
-                'si corresponde reembolsarlo o reactivar el pedido.',
+                f'{outcome} {what_to_do}',
             ],
             details=[
                 {'label': 'Pedido', 'value': order.order_number},
