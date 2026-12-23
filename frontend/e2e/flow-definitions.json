@@ -316,13 +316,10 @@
         "shared"
       ],
       "priority": "P2",
-      "description": "User adds two different products; both appear in checkout cart",
+      "description": "User adds two different products; the cart displays exactly those two product titles and their combined subtotal.",
       "expectedSpecs": 1,
       "outcomes": [
         "success"
-      ],
-      "knownGaps": [
-        "Existing test ('should add multiple different peluches', frontend/e2e/app/cart.spec.ts:206-237) ends on `expect(itemCount).toBeGreaterThanOrEqual(1)` where itemCount comes from `[data-testid=\"cart-item\"]`, a selector that does not exist anywhere in frontend/app/cart/page.tsx (confirmed via grep + git log -S, same as cart-update-qty) — itemCount is always 0, so this assertion should fail whenever the catalog has >=2 seeded peluches (which ci.yml's seed step provides)."
       ]
     },
     "checkout-form-display": {
@@ -410,7 +407,7 @@
         "shared"
       ],
       "priority": "P3",
-      "description": "Submit button triggers loading/navigation state after click",
+      "description": "A pending checkout request disables the submit button and displays Procesando...; a rejected response displays its error, preserves the cart and enables another submission.",
       "expectedSpecs": 1,
       "outcomes": [
         "success",
