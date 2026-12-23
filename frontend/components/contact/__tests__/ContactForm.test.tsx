@@ -45,4 +45,18 @@ describe('ContactForm', () => {
 
     expect(openedUrls[0].searchParams.get('text')).toBe('Hola, soy Ana García.\nAsunto: Consulta sobre un pedido\n\nHola')
   })
+
+  it('sends only the message, and to the store, when the browser submits the form by itself', async () => {
+    // Fails if pressing the button before the page code loads loses the message, or leaves a name and an email in an address.
+    const user = userEvent.setup()
+    render(<ContactForm />)
+
+    await user.type(screen.getByLabelText('Nombre completo'), 'Ana García')
+    await user.type(screen.getByLabelText('Correo electrónico'), 'ana@test.com')
+    await user.type(screen.getByLabelText('Mensaje'), 'Hola')
+
+    const form = screen.getByRole<HTMLButtonElement>('button', { name: 'Enviar por WhatsApp' }).form!
+    expect(form).toHaveAttribute('action', 'https://wa.me/573244790777')
+    expect(Array.from(new FormData(form).entries())).toEqual([['text', 'Hola']])
+  })
 })
