@@ -1,23 +1,55 @@
 import hashlib
 import hmac
 import logging
-from functools import partial
+import time
+from datetime import timedelta
 
 import requests
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
+from django.utils import timezone
 
-from base_feature_app.models import WompiTransaction, Order
+from base_feature_app.models import Order, PaymentAttempt, WompiTransaction
 
 logger = logging.getLogger(__name__)
 
 # Asked when the payment page opens, for each of the two addresses: a slow Wompi must not hold the shop.
 ACCEPTANCE_TIMEOUT_SECONDS = 3
-# Each of those waits holds one of the few server processes, so an address that failed is left alone for a while.
+# Each of those waits holds one of the few server processes, so an address that did not answer is left alone for a while.
 ACCEPTANCE_PAUSE_SECONDS = 30
 # What Wompi answered on 2026-12-23 to an empty public key (400 and 401) and to a wrong one (422).
 PUBLIC_KEY_REFUSED_STATUSES = (400, 401, 422)
+# Asking for a charge takes half a minute at most. If Wompi does not know its reference after this, it never got it.
+LOST_ATTEMPT_AFTER = timedelta(seconds=60)
+# How Wompi says that it did not make a charge. Any other error leaves the doubt: too many requests, or a cut on its side.
+REFUSED_STATUSES = (400, 401, 403, 404, 422)
+# The server cuts any request at 30 seconds. The address of the bank is waited for until this, counted from the start of the
+# request, so there is always time to close the attempt and to answer.
+BANK_ADDRESS_WAIT_SECONDS = 20
+# How a charge ends, as Wompi calls it.
+ENDED = (
+    WompiTransaction.Status.APPROVED, WompiTransaction.Status.DECLINED,
+    WompiTransaction.Status.VOIDED, WompiTransaction.Status.ERROR,
+)
+
+# The shop asks about these: nobody has the last word on them yet.
+OPEN_ENDED = (WompiTransaction.Status.PENDING, WompiTransaction.Status.ERROR)
+
+ALREADY_PAID = 'Este pedido ya fue pagado.'
+NOT_PAYABLE = 'Este pedido ya no admite pagos. Vuelve al carrito para crear uno nuevo.'
+PAYMENT_IN_PROGRESS = (
+    'Ya hay un pago en curso para este pedido. Termínalo en tu banco o en Nequi. '
+    'Si no lo vas a hacer, espera unos minutos e intenta de nuevo. Si sigue igual, escríbenos por WhatsApp.'
+)
+RESULT_UNKNOWN = (
+    'Todavía no sabemos si tu pago anterior entró. Espera un minuto e intenta de nuevo. '
+    'Si sigue igual, escríbenos por WhatsApp.'
+)
+
+
+class PaymentRefused(Exception):
+    """The shop does not start another charge for the order. The text is for the buyer."""
 
 
 def _normalize_phone_e164_co(raw: str) -> str:
@@ -36,39 +68,45 @@ def _normalize_phone_e164_co(raw: str) -> str:
 
 class WompiService:
     @staticmethod
+    def find_payment(reference: str) -> WompiTransaction:
+        """Return the payment of the order a reference belongs to, whichever attempt carries it."""
+        attempt = PaymentAttempt.objects.select_related('payment__order').filter(reference=reference).first()
+        if attempt is not None:
+            return attempt.payment
+        return WompiTransaction.objects.select_related('order').get(reference=reference)
+
+    @staticmethod
     @transaction.atomic
     def apply_transaction_data(reference: str, data: dict, *, cancel_failed: bool = False,
-                               notes: str = '', allow_new_attempt: bool = False,
-                               status_override: str | None = None) -> WompiTransaction:
+                               notes: str = '', status_override: str | None = None) -> WompiTransaction:
         """Apply provider data using the same lock order as administrative updates."""
         from base_feature_app.services.order_service import OrderService
         from base_feature_app.services.notification_service import NotificationService
 
-        order_id = WompiTransaction.objects.values_list('order_id', flat=True).get(reference=reference)
-        order = Order.objects.select_for_update().get(pk=order_id)
-        tx = WompiTransaction.objects.select_for_update().get(reference=reference)
+        payment = WompiService.find_payment(reference)
+        order = Order.objects.select_for_update().get(pk=payment.order_id)
+        tx = WompiTransaction.objects.select_for_update().get(pk=payment.pk)
         tx.order = order
 
         raw_status = (status_override or data.get('status') or '').lower()
         new_status = raw_status if raw_status in WompiTransaction.Status.values else WompiTransaction.Status.PENDING
         provider_id = data.get('id') or tx.wompi_id
-        new_attempt = allow_new_attempt and provider_id != tx.wompi_id
         previous_status = tx.status
+        is_earlier, was_approved = WompiService._record_attempt(tx, reference, data)
 
-        # Pending/failure updates from another attempt must not replace the
-        # current attempt. An approval pays the reference, including a retry
-        # whose webhook arrived before its POST response was persisted.
+        # Pending/failure updates from an earlier attempt must not replace the
+        # current one. An approval pays the order, whichever attempt it is for.
+        if is_earlier and new_status != WompiTransaction.Status.APPROVED:
+            return tx
         if tx.status == WompiTransaction.Status.APPROVED and new_status != tx.status:
             return tx
         if tx.status == WompiTransaction.Status.APPROVED and provider_id != tx.wompi_id:
-            # Another provider transaction charged a reference that is already
-            # paid. The current payment stays; the second charge needs a person.
-            WompiService._flag_approval_for_review(order, tx, provider_id, 'duplicate_approval')
+            # Another provider transaction charged an order that is already paid. The current payment
+            # stays. The second charge needs a person, who is told once: Wompi repeats its events.
+            if not was_approved:
+                WompiService._flag_approval_for_review(order, tx, reference, provider_id, 'duplicate_approval')
             return tx
-        if (tx.wompi_id and provider_id != tx.wompi_id and not allow_new_attempt
-                and new_status != WompiTransaction.Status.APPROVED):
-            return tx
-        if tx.status != WompiTransaction.Status.PENDING and new_status == WompiTransaction.Status.PENDING and not new_attempt:
+        if tx.status != WompiTransaction.Status.PENDING and new_status == WompiTransaction.Status.PENDING:
             return tx
 
         tx.wompi_id = provider_id
@@ -81,31 +119,139 @@ class WompiService:
             if new_status == WompiTransaction.Status.APPROVED:
                 order = OrderService.update_status(order, Order.Status.PAYMENT_CONFIRMED, notes=notes)
                 tx.order = order
-                transaction.on_commit(partial(NotificationService.notify_new_order_admin, order), robust=True)
-            elif cancel_failed and new_status in (
-                WompiTransaction.Status.DECLINED, WompiTransaction.Status.VOIDED, WompiTransaction.Status.ERROR,
+                transaction.on_commit(lambda: NotificationService.notify_new_order_admin(order), robust=True)
+                if is_earlier:
+                    WompiService._flag_approval_for_review(order, tx, reference, provider_id, 'earlier_attempt')
+            elif (
+                cancel_failed and new_status in ENDED
+                and not tx.attempts.filter(status=WompiTransaction.Status.PENDING).exists()
             ):
                 tx.order = OrderService.update_status(order, Order.Status.CANCELLED, notes=notes)
         elif new_status == WompiTransaction.Status.APPROVED and previous_status != WompiTransaction.Status.APPROVED:
             # The order no longer awaits payment (e.g. cancelled after a decline
             # or abandonment), so this approval confirms nothing by itself.
-            WompiService._flag_approval_for_review(order, tx, provider_id, 'order_not_awaiting_payment')
+            WompiService._flag_approval_for_review(order, tx, reference, provider_id, 'order_not_awaiting_payment')
         return tx
 
     @staticmethod
-    def _flag_approval_for_review(order: Order, tx: WompiTransaction, provider_id: str, reason: str) -> None:
-        """Record an approval the order cannot absorb and alert staff once the decision commits."""
+    def _record_attempt(tx: WompiTransaction, reference: str, data: dict) -> tuple[bool, bool]:
+        """Save in its own row what Wompi says of a charge. Tell if a later one took its place, and if it was already approved.
+
+        The order is locked, so no attempt can start meanwhile.
+        """
+        attempts = list(tx.attempts.select_for_update().order_by('pk'))
+        attempt = next((item for item in attempts if item.reference == reference), None)
+        if attempt is None:
+            # From before each attempt had its own reference: only the last id was kept.
+            is_earlier = bool(tx.wompi_id) and (data.get('id') or tx.wompi_id) != tx.wompi_id
+            return is_earlier, False
+        was_approved = attempt.status == WompiTransaction.Status.APPROVED
+        final_status = (data.get('status') or '').lower()
+        if final_status in ENDED and not was_approved:
+            attempt.status = final_status
+        elif data.get('id') and not attempt.wompi_id:
+            # Wompi has it, so it can still go through, even if it had been given up for lost.
+            attempt.status = WompiTransaction.Status.PENDING
+        attempt.wompi_id = attempt.wompi_id or data.get('id') or ''
+        attempt.save(update_fields=['status', 'wompi_id', 'updated_at'])
+        return attempt.pk != attempts[-1].pk, was_approved
+
+    @staticmethod
+    def _flag_approval_for_review(order: Order, tx: WompiTransaction, reference: str, provider_id: str, reason: str) -> None:
+        """Record an approval that needs a person and alert staff once the decision commits."""
         from base_feature_app.services.notification_service import NotificationService
 
         logger.error(
             'Wompi approval needs manual review (reason=%s reference=%s provider_id=%s '
             'current_provider_id=%s order_status=%s)',
-            reason, tx.reference, provider_id, tx.wompi_id, order.status,
+            reason, reference, provider_id, tx.wompi_id, order.status,
         )
         transaction.on_commit(
-            partial(NotificationService.notify_payment_review, order, tx.reference, provider_id, reason),
+            lambda: NotificationService.notify_payment_review(order, reference, provider_id, reason),
             robust=True,
         )
+
+    @staticmethod
+    def open_attempt(payment: WompiTransaction) -> PaymentAttempt:
+        """Start one more charge for the order, with its own reference, unless another can still go through.
+
+        Wompi is asked first how the earlier ones ended. While it does not say, a new charge could
+        be the second one of the same order, so the buyer has to wait.
+        """
+        answered = WompiService.refresh_attempts(payment)
+        with transaction.atomic():
+            order = Order.objects.select_for_update().get(pk=payment.order_id)
+            tx = WompiTransaction.objects.select_for_update().get(pk=payment.pk)
+            attempts = list(tx.attempts.select_for_update().order_by('pk'))
+            if tx.status == WompiTransaction.Status.APPROVED:
+                raise PaymentRefused(ALREADY_PAID)
+            if order.status != Order.Status.PENDING_PAYMENT:
+                raise PaymentRefused(NOT_PAYABLE)
+            if tx.wompi_id and not attempts:
+                # A charge from before each attempt had its own row: there is no telling how many there were.
+                raise PaymentRefused(PAYMENT_IN_PROGRESS if tx.status == WompiTransaction.Status.PENDING else NOT_PAYABLE)
+            for attempt in attempts:
+                if attempt.status == WompiTransaction.Status.PENDING:
+                    raise PaymentRefused(PAYMENT_IN_PROGRESS if attempt.wompi_id else RESULT_UNKNOWN)
+            if not answered:
+                raise PaymentRefused(RESULT_UNKNOWN)
+
+            number = len(attempts) + 1
+            attempt = tx.attempts.create(reference=tx.reference if number == 1 else f'{tx.reference}-{number}')
+            # From here on the payment follows this attempt.
+            tx.wompi_id = ''
+            tx.status = WompiTransaction.Status.PENDING
+            tx.save(update_fields=['wompi_id', 'status', 'updated_at'])
+        return attempt
+
+    @staticmethod
+    def _close_attempt(attempt: PaymentAttempt, status: str = WompiTransaction.Status.ERROR) -> None:
+        """Let another charge start after this one. In ERROR, the shop keeps asking about it: it counts if it turns up."""
+        PaymentAttempt.objects.filter(pk=attempt.pk, status=WompiTransaction.Status.PENDING).update(
+            status=status, updated_at=timezone.now(),
+        )
+
+    @staticmethod
+    def refresh_attempts(payment: WompiTransaction, *, cancel_failed: bool = False) -> bool:
+        """Ask Wompi about every charge of the order that can still change, and save what it says.
+
+        Stops and returns False at the first one that Wompi does not answer about: until it does, no other can start.
+        """
+        for attempt in WompiService._attempts_to_ask(payment, known_end_too=cancel_failed):
+            if attempt.wompi_id:
+                data = WompiService.fetch_transaction(attempt.wompi_id)
+                charges = [data] if data else None
+            else:
+                charges = WompiService.search_transactions(attempt.reference)
+            if charges is None:
+                return False
+            for data in charges:
+                status = (data.get('status') or '').upper()
+                if status.lower() in ENDED or not attempt.wompi_id:
+                    WompiService.apply_transaction_data(
+                        attempt.reference, data, cancel_failed=cancel_failed,
+                        notes=f'Pago Wompi {status}: {data.get("status_message") or "sin detalle"}',
+                    )
+            if not charges and attempt.pk and attempt.created_at < timezone.now() - LOST_ATTEMPT_AFTER:
+                WompiService._close_attempt(attempt)
+        return True
+
+    @staticmethod
+    def _attempts_to_ask(payment: WompiTransaction, *, known_end_too: bool) -> list:
+        """Return the charges that Wompi may still approve.
+
+        `known_end_too` adds the last one even if its end is known, for whoever cancels the order because of it.
+        """
+        attempts = list(payment.attempts.order_by('pk'))
+        if not attempts and payment.wompi_id:
+            # From before each attempt had its own reference: the last by its id, and the others by the one they shared.
+            return [PaymentAttempt(reference=payment.reference, wompi_id=wompi_id) for wompi_id in (payment.wompi_id, '')]
+        # ERROR is also ours: for a bank payment without an address to go to, and for one that Wompi says it does not have.
+        return [
+            attempt for attempt in attempts
+            if attempt.status in OPEN_ENDED
+            or (attempt.wompi_id and known_end_too and attempt.pk == attempts[-1].pk)
+        ]
 
     @staticmethod
     @transaction.atomic
@@ -119,7 +265,8 @@ class WompiService:
         tx = WompiTransaction.objects.select_for_update().get(reference=reference)
         if order.status != Order.Status.PENDING_PAYMENT or tx.status == WompiTransaction.Status.APPROVED:
             return False
-        if without_provider_id and tx.wompi_id:
+        if without_provider_id and (tx.wompi_id or tx.attempts.filter(status=WompiTransaction.Status.PENDING).exists()):
+            # Without an id, a pending attempt is one that has just started or that Wompi has not told about.
             return False
         if not without_provider_id and tx.status != WompiTransaction.Status.PENDING:
             return False
@@ -197,16 +344,22 @@ class WompiService:
 
     @staticmethod
     def process_transaction(tx: WompiTransaction, method_data: dict, acceptance_token: str = '', personal_auth_token: str = '') -> dict:
-        """Create a direct Wompi transaction (no hosted checkout page)."""
+        """Create a direct Wompi transaction (no hosted checkout page).
+
+        Raises PaymentRefused, before asking for anything, if another charge of the order can still go through.
+        """
+        started = time.monotonic()
+        opened = WompiService.open_attempt(tx)
+        reference = opened.reference
         order = tx.order
-        integrity = WompiService._integrity_signature(tx.reference, tx.amount_in_cents, tx.currency)
+        integrity = WompiService._integrity_signature(reference, tx.amount_in_cents, tx.currency)
 
         frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:3000')
         payload = {
             'amount_in_cents': tx.amount_in_cents,
             'currency': tx.currency,
             'customer_email': order.customer_email,
-            'reference': tx.reference,
+            'reference': reference,
             'signature': integrity,
             'acceptance_token': acceptance_token,
             'accept_personal_auth': personal_auth_token,
@@ -230,7 +383,7 @@ class WompiService:
         api_url = WompiService._api_url()
         logger.debug(
             'Wompi process_transaction → POST %s/transactions ref=%s method=%s amount_in_cents=%s acceptance_token_len=%s personal_auth_len=%s',
-            api_url, tx.reference, method_type, tx.amount_in_cents,
+            api_url, reference, method_type, tx.amount_in_cents,
             len(acceptance_token or ''), len(personal_auth_token or ''),
         )
 
@@ -245,21 +398,23 @@ class WompiService:
                 timeout=15,
             )
         except requests.RequestException as exc:
-            logger.error('Wompi network error ref=%s: %s', tx.reference, exc, exc_info=True)
+            logger.error('Wompi network error ref=%s: %s', reference, exc, exc_info=True)
             raise
 
         if resp.status_code >= 400:
             body_preview = (resp.text or '')[:2000]
             logger.error(
                 'Wompi rejected transaction ref=%s status=%s body=%s',
-                tx.reference, resp.status_code, body_preview,
+                reference, resp.status_code, body_preview,
             )
+            if WompiService._was_refused(resp):
+                WompiService._close_attempt(opened, WompiTransaction.Status.DECLINED)
             resp.raise_for_status()
 
         data = resp.json().get('data', {})
         logger.info(
             'Wompi accepted transaction ref=%s wompi_id=%s status=%s',
-            tx.reference, data.get('id', ''), data.get('status', ''),
+            reference, data.get('id', ''), data.get('status', ''),
         )
 
         def _extract_redirect(payload: dict) -> str:
@@ -274,7 +429,7 @@ class WompiService:
         redirect_url = _extract_redirect(data)
         data.setdefault('payment_method_type', method_data.get('type', ''))
         tx = WompiService.apply_transaction_data(
-            tx.reference, data, allow_new_attempt=True, status_override=wompi_status_raw,
+            reference, data, status_override=wompi_status_raw,
         )
         wompi_status_raw = tx.status.upper()
 
@@ -282,11 +437,11 @@ class WompiService:
         should_poll = bool(tx.wompi_id) and needs_async_url and not redirect_url
 
         if should_poll:
-            import time
-            max_attempts = 15
-            for attempt in range(max_attempts):
+            polls = 0
+            while polls < 15 and time.monotonic() - started < BANK_ADDRESS_WAIT_SECONDS:
+                polls += 1
                 time.sleep(1.0)
-                fresh = WompiService.fetch_transaction(tx.wompi_id)
+                fresh = WompiService.fetch_transaction(tx.wompi_id, timeout=5)
                 if not fresh:
                     continue
                 fresh_status = (fresh.get('status') or '').upper()
@@ -302,35 +457,37 @@ class WompiService:
                     wompi_status_raw = fresh_status or wompi_status_raw
                     redirect_url = fresh_url
                     status_message = fresh_msg or status_message
-                    tx = WompiService.apply_transaction_data(tx.reference, fresh)
+                    tx = WompiService.apply_transaction_data(reference, fresh)
                     wompi_status_raw = tx.status.upper()
                 if wompi_status_raw in ('APPROVED', 'DECLINED', 'VOIDED', 'ERROR'):
                     logger.debug(
                         'Wompi terminal status during poll ref=%s status=%s after %s polls',
-                        tx.reference, wompi_status_raw, attempt + 1,
+                        reference, wompi_status_raw, polls,
                     )
                     break
                 if redirect_url:
                     logger.debug(
                         'Wompi async_payment_url ready ref=%s after %s polls',
-                        tx.reference, attempt + 1,
+                        reference, polls,
                     )
                     break
             else:
                 if needs_async_url and not redirect_url:
                     logger.warning(
                         'Wompi async_payment_url still missing ref=%s after %s polls',
-                        tx.reference, max_attempts,
+                        reference, polls,
                     )
 
         if needs_async_url and not redirect_url and wompi_status_raw != 'APPROVED':
             wompi_status_raw = 'ERROR'
             status_message = status_message or 'No se generó URL de redirección. Intenta con otro método de pago.'
-            tx = WompiService.apply_transaction_data(tx.reference, data, status_override='ERROR')
+            tx = WompiService.apply_transaction_data(reference, data, status_override='ERROR')
+            # Nobody got the address of the bank, so nobody can finish this one.
+            WompiService._close_attempt(opened)
             wompi_status_raw = tx.status.upper()
             logger.warning(
                 'Treating ref=%s as ERROR: %s requires async_payment_url but Wompi never returned one',
-                tx.reference, method_type,
+                reference, method_type,
             )
 
         return {
@@ -341,18 +498,49 @@ class WompiService:
         }
 
     @staticmethod
-    def fetch_transaction(wompi_id: str) -> dict:
+    def fetch_transaction(wompi_id: str, *, timeout: int = 10) -> dict:
         try:
             resp = requests.get(
                 f'{WompiService._api_url()}/transactions/{wompi_id}',
                 headers={'Authorization': f'Bearer {WompiService._private_key()}'},
-                timeout=10,
+                timeout=timeout,
             )
             resp.raise_for_status()
             return resp.json().get('data', {})
         except requests.RequestException as exc:
             logger.warning('fetch_transaction failed for %s: %s', wompi_id, exc)
             return {}
+
+    @staticmethod
+    def search_transactions(reference: str) -> list | None:
+        """Return the charges that Wompi has under a reference, or None if it did not answer."""
+        try:
+            resp = requests.get(
+                f'{WompiService._api_url()}/transactions',
+                params={'reference': reference},
+                headers={'Authorization': f'Bearer {WompiService._private_key()}'},
+                timeout=10,
+            )
+            resp.raise_for_status()
+            found = resp.json()['data']
+        except (requests.RequestException, KeyError, TypeError) as exc:
+            logger.warning('search_transactions failed for %s (error_type=%s)', reference, type(exc).__name__)
+            return None
+        if not isinstance(found, list):
+            logger.warning('search_transactions failed for %s: Wompi answered something else', reference)
+            return None
+        charges = [data for data in found if isinstance(data, dict) and data.get('reference') == reference]
+        if found and not charges:
+            # It brought something and none says it is of this reference, which is not the same as having none.
+            logger.warning('search_transactions failed for %s: Wompi answered with charges of something else', reference)
+            return None
+        return charges
+
+    @staticmethod
+    def _was_refused(resp) -> bool:
+        """Tell whether Wompi turned a charge down without creating it, so nothing can go through under its reference."""
+        # A reference already used means the opposite: Wompi does have a charge under it.
+        return resp.status_code in REFUSED_STATUSES and 'referenc' not in (resp.text or '').lower()
 
     @staticmethod
     def get_acceptance_tokens() -> dict:
@@ -384,8 +572,8 @@ class WompiService:
 
         `address` is the name for the log and the cache: the url can carry the key.
         """
-        failed_lately = f'wompi-acceptance-failed-{address}'
-        if cache.get(failed_lately):
+        did_not_answer = f'wompi-acceptance-silent-{address}'
+        if cache.get(did_not_answer):
             return {}
         try:
             resp = requests.get(url, headers=headers, timeout=ACCEPTANCE_TIMEOUT_SECONDS)
@@ -404,7 +592,8 @@ class WompiService:
                 'Wompi acceptance request failed (address=%s error_type=%s status=%s)',
                 address, type(exc).__name__, status_code,
             )
-            cache.set(failed_lately, True, ACCEPTANCE_PAUSE_SECONDS)
+            if isinstance(exc, requests.Timeout):
+                cache.set(did_not_answer, True, ACCEPTANCE_PAUSE_SECONDS)
             if status_code in PUBLIC_KEY_REFUSED_STATUSES:
                 logger.error('WOMPI_PUBLIC_KEY_REFUSED: check WOMPI_PUBLIC_KEY on this server, it is empty or wrong')
             return {}

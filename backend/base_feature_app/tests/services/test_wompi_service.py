@@ -10,8 +10,8 @@ import pytest
 from django.db import IntegrityError, close_old_connections, connection, connections
 from django.test import override_settings
 
-from base_feature_app.models import Order, WompiTransaction
-from base_feature_app.services.wompi_service import WompiService
+from base_feature_app.models import Order, PaymentAttempt, WompiTransaction
+from base_feature_app.services.wompi_service import RESULT_UNKNOWN, WompiService
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -331,20 +331,6 @@ def test_late_pending_retains_a_terminal_transaction(wompi_tx, terminal_status):
 
 
 @pytest.mark.django_db
-def test_a_new_payment_attempt_can_be_pending(wompi_tx):
-    """Allow a newly initiated payment attempt to remain pending."""
-    WompiService.process_event(_make_event_data('test', status='DECLINED', reference=wompi_tx.reference))
-
-    WompiService.apply_transaction_data(wompi_tx.reference, {
-        'id': 'new-attempt', 'status': 'PENDING', 'payment_method_type': 'NEQUI',
-    }, allow_new_attempt=True)
-
-    wompi_tx.refresh_from_db()
-    assert wompi_tx.status == WompiTransaction.Status.PENDING
-    assert wompi_tx.wompi_id == 'new-attempt'
-
-
-@pytest.mark.django_db
 def test_an_event_for_an_older_attempt_is_ignored(wompi_tx):
     """Ignore pending events from an earlier payment attempt."""
     wompi_tx.wompi_id = 'current-attempt'
@@ -374,7 +360,7 @@ def test_approval_preserves_administrative_progress(wompi_tx):
     assert not wompi_tx.order.status_history.filter(new_status=Order.Status.PAYMENT_CONFIRMED).exists()
 
 
-def _run_competing_approvals(event):
+def _run_competing_calls(first_call, second_call):
     """Pause real SQL after the first row lock; let a second connection contend."""
     first_locked, second_waiting, release_first = Event(), Event(), Event()
     failures, connection_ids = [], []
@@ -389,7 +375,7 @@ def _run_competing_approvals(event):
                     result = execute(sql, params, many, context)
                     first_locked.set()
                     if not release_first.wait(10):
-                        raise RuntimeError('First approval was not released.')
+                        raise RuntimeError('The first call was not released.')
                     return result
                 second_waiting.set()
             return execute(sql, params, many, context)
@@ -399,7 +385,7 @@ def _run_competing_approvals(event):
                 cursor.execute('SELECT CONNECTION_ID()')
                 connection_ids.append(cursor.fetchone()[0])
             with connection.execute_wrapper(observe_lock):
-                WompiService.process_event(event)
+                (first_call if first else second_call)()
         except Exception as exc:
             failures.append(exc)
         finally:
@@ -408,9 +394,9 @@ def _run_competing_approvals(event):
     first, second = Thread(target=worker, args=(True,)), Thread(target=worker, args=(False,))
     first.start()
     try:
-        assert first_locked.wait(10), 'First approval did not acquire the order row.'
+        assert first_locked.wait(10), 'The first call did not acquire the order row.'
         second.start()
-        assert second_waiting.wait(10), 'Second approval did not contend for the order row.'
+        assert second_waiting.wait(10), 'The second call did not contend for the order row.'
     finally:
         release_first.set()
         first.join(15)
@@ -428,7 +414,9 @@ def test_concurrent_approvals_have_one_confirmation(wompi_tx, mailoutbox):
     """Confirm a payment once across competing MySQL connections."""
     event = _make_event_data('test', reference=wompi_tx.reference)
 
-    failures, connection_ids = _run_competing_approvals(event)
+    failures, connection_ids = _run_competing_calls(
+        lambda: WompiService.process_event(event), lambda: WompiService.process_event(event),
+    )
 
     assert failures == []
     assert len(set(connection_ids)) == 2
@@ -437,6 +425,43 @@ def test_concurrent_approvals_have_one_confirmation(wompi_tx, mailoutbox):
     assert wompi_tx.order.status == Order.Status.PAYMENT_CONFIRMED
     assert wompi_tx.order.status_history.count() == 1
     assert len(mailoutbox) == 2
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != 'mysql', reason='Row-lock contention requires independent MySQL connections.')
+def test_two_buttons_pressed_at_once_start_one_charge(wompi_tx):
+    """Catches: two charges that can go through because each one saw no other in progress."""
+    failures, connection_ids = _run_competing_calls(
+        lambda: WompiService.open_attempt(wompi_tx), lambda: WompiService.open_attempt(wompi_tx),
+    )
+
+    assert [str(failure) for failure in failures] == [RESULT_UNKNOWN]
+    assert len(set(connection_ids)) == 2
+    assert wompi_tx.attempts.get().reference == wompi_tx.reference
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.skipif(connection.vendor != 'mysql', reason='Row-lock contention requires independent MySQL connections.')
+@override_settings(ADMIN_EMAIL='admin@example.com')
+def test_approvals_of_two_attempts_at_once_confirm_the_order_once(wompi_tx, mailoutbox):
+    """Catches: an order confirmed twice, or a second charge that nobody hears about."""
+    retry = f'{wompi_tx.reference}-2'
+    PaymentAttempt.objects.create(payment=wompi_tx, reference=wompi_tx.reference, status=WompiTransaction.Status.ERROR)
+    PaymentAttempt.objects.create(payment=wompi_tx, reference=retry)
+    approved = [
+        _make_event_data('test', tx_id=f'tx-{reference}', reference=reference) for reference in (retry, wompi_tx.reference)
+    ]
+
+    failures, connection_ids = _run_competing_calls(
+        lambda: WompiService.process_event(approved[0]), lambda: WompiService.process_event(approved[1]),
+    )
+
+    assert (failures, len(set(connection_ids))) == ([], 2)
+    assert list(wompi_tx.attempts.values_list('status', flat=True)) == ['approved', 'approved']
+    assert wompi_tx.order.status_history.count() == 1
+    assert sorted(message.subject.split(' ')[0] for message in mailoutbox if message.to == ['admin@example.com']) == [
+        'Nuevo', 'Revisar',
+    ]
 
 
 @pytest.mark.django_db
