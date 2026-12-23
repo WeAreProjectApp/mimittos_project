@@ -28,7 +28,7 @@ const mockOrder = {
 const mockTracking = {
   order_number: 'PELUCH-TEST-0001',
   status: 'in_production',
-  payment_status: 'APPROVED',
+  payment_status: 'approved',
   total: 150000,
   customer_name: 'Test User',
   customer_phone: '3001234567',
@@ -105,6 +105,27 @@ test.describe('Orders & Tracking', () => {
       await page.getByRole('button', { name: /Buscar/i }).click();
 
       await expect(page.getByText('Pedido recibido')).toBeVisible();
+    }
+  );
+
+  // Bug caught: someone who looks up an order they never finished paying is not told that it is unpaid.
+  test('should say that the payment of the order has not arrived',
+    { tag: [...TRACKING_BY_ORDER_NUMBER, '@outcome:display'] },
+    async ({ page }) => {
+      await page.route('**/api/orders/track/**', (route: Route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ...mockTracking, status: 'pending_payment', payment_status: 'pending' }),
+        })
+      );
+
+      await page.goto('/tracking');
+      await waitForPageLoad(page);
+      await page.getByPlaceholder(/PELUCH-/i).fill('PELUCH-TEST-0001');
+      await page.getByRole('button', { name: /Buscar/i }).click();
+
+      await expect(page.getByText('Tu pago aún no ha sido confirmado.')).toBeVisible();
     }
   );
 

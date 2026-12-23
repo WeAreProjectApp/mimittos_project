@@ -548,7 +548,7 @@
         "shared"
       ],
       "priority": "P2",
-      "description": "User enters an order number. Owner session or per-order capability loads the private timeline; missing or expired access opens email-code recovery, while unrelated request failure shows the generic tracking error.",
+      "description": "User enters an order number. Owner session or per-order capability loads the private timeline; missing or expired access opens email-code recovery, while unrelated request failure shows the generic tracking error. An unpaid order says that its payment is pending, was rejected or failed.",
       "expectedSpecs": 1,
       "outcomes": [
         "display",
