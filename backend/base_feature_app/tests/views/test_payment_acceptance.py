@@ -74,7 +74,7 @@ def test_the_buyer_is_told_to_come_back_when_wompi_is_down(mock_ask, buyer, orde
 
 
 @patch(_ASK_WOMPI, return_value={})
-def test_the_shop_gets_one_email_when_nobody_can_pay(mock_ask, buyer, order, mailoutbox, settings):
+def test_the_shop_gets_one_email_when_the_payments_may_be_down(mock_ask, buyer, order, mailoutbox, settings):
     """Catches: an outage of the payments that nobody hears about, or one email for each visit."""
     settings.ADMIN_EMAIL = 'shop@example.com'
 
@@ -82,8 +82,8 @@ def test_the_shop_gets_one_email_when_nobody_can_pay(mock_ask, buyer, order, mai
     buyer.get(_url(order))
 
     assert [message.to for message in mailoutbox] == [['shop@example.com']]
-    assert mailoutbox[0].subject == 'Nadie puede pagar en la tienda en este momento'
-    assert 'Wompi no respondió' in mailoutbox[0].body
+    assert mailoutbox[0].subject == 'Puede que nadie esté pudiendo pagar en la tienda'
+    assert 'el servidor no consiguió los permisos de Wompi para cobrar' in mailoutbox[0].body
 
 
 @patch(_ASK_WOMPI, return_value=_TOKENS)

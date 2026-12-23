@@ -92,4 +92,21 @@ def test_nothing_is_returned_when_both_addresses_fail(mock_get, caplog, wrong_an
 
     assert [record.levelname for record in caplog.records][-1] == 'ERROR'
     assert 'WOMPI_MERCHANT_INFO_FAILED' in caplog.records[-1].getMessage()
+    assert 'WOMPI_PUBLIC_KEY_REFUSED' not in caplog.text
+    assert 'pub_test_shop' not in caplog.text
+
+
+@pytest.mark.parametrize(('current_status', 'previous_status'), [(400, 401), (422, 422)], ids=['empty-key', 'wrong-key'])
+@patch(_GET)
+def test_a_key_that_wompi_refuses_is_named_in_the_log(mock_get, caplog, current_status, previous_status):
+    """Catches: a key left empty or wrong on the server that reads like an outage of Wompi."""
+    caplog.set_level(logging.WARNING, logger=_SERVICE_LOGGER)
+    refused = {'error': {'type': 'INPUT_VALIDATION_ERROR'}}
+    mock_get.side_effect = [_answer(refused, current_status), _answer(refused, previous_status)]
+
+    assert WompiService.get_acceptance_tokens() == {}
+
+    refusals = [record for record in caplog.records if 'WOMPI_PUBLIC_KEY_REFUSED' in record.getMessage()]
+    assert [record.levelname for record in refusals] == ['ERROR', 'ERROR']
+    assert 'WOMPI_PUBLIC_KEY on this server' in refusals[0].getMessage()
     assert 'pub_test_shop' not in caplog.text

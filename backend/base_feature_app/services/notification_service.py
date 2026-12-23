@@ -301,16 +301,18 @@ class NotificationService:
 
     @staticmethod
     def notify_payments_unavailable() -> bool:
-        """Tell the shop that nobody can pay right now. Once an hour is enough for each server process."""
+        """Tell the shop that the payments may be down. Once an hour is enough for each server process."""
         admin_email = getattr(settings, 'ADMIN_EMAIL', '')
         if not admin_email:
-            logger.error('Nobody can pay and nobody was told: ADMIN_EMAIL is not set.')
+            logger.error('The payments may be down and nobody was told: ADMIN_EMAIL is not set.')
             return False
         if not cache.add('payments-unavailable-told', True, NotificationService.PAYMENTS_UNAVAILABLE_PAUSE_SECONDS):
             return False
-        subject = 'Nadie puede pagar en la tienda en este momento'
+        subject = 'Puede que nadie esté pudiendo pagar en la tienda'
         paragraphs = [
-            'Alguien abrió la página de pago y Wompi no respondió, así que no pudo pagar. Su pedido quedó guardado.',
+            'Alguien abrió la página de pago y el servidor no consiguió los permisos de Wompi para cobrar. '
+            'La página los pide una vez más por su cuenta, así que puede que haya pagado igual. '
+            'Si no pudo, su pedido quedó guardado.',
             'Si Wompi se recupera solo, no hay que hacer nada. Si este correo llega otra vez, '
             'avísale a quien cuida el sitio.',
         ]

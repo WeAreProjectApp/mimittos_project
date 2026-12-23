@@ -64,6 +64,7 @@ test.describe('Payment method submissions', () => {
           body: JSON.stringify({ detail: 'Wompi no responde en este momento. Intenta de nuevo en unos minutos.' }),
         }),
       );
+      await page.route('**/sandbox.wompi.co/v1/merchants/**', (route) => route.abort());
       let charges = 0;
       await page.route('**/api/payment/process/', (route) => {
         charges += 1;
@@ -81,6 +82,54 @@ test.describe('Payment method submissions', () => {
 
       await expect(notice).toBeVisible();
       expect(charges).toBe(0);
+    },
+  );
+
+  // Bug caught: a problem in the shop's server, such as a wrong key there, stops every sale.
+  test(
+    'should charge with the permissions of the previous address when the shop cannot get them',
+    { tag: [...PAYMENT_NEQUI_SUBMIT, '@outcome:success'] },
+    async ({ page }) => {
+      await mockBaselinePaymentRoutes(page);
+      await page.route('**/api/payment/acceptance/**', (route) =>
+        route.fulfill({
+          status: 502,
+          contentType: 'application/json',
+          body: JSON.stringify({ detail: 'Wompi no responde en este momento. Intenta de nuevo en unos minutos.' }),
+        }),
+      );
+      await page.route('**/sandbox.wompi.co/v1/merchants/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            data: {
+              presigned_acceptance: { acceptance_token: 'acc-tok-123', permalink: 'https://wompi.co/terms' },
+              presigned_personal_data_auth: { acceptance_token: 'auth-tok-456' },
+            },
+          }),
+        }),
+      );
+      await page.route('**/api/payment/process/', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 'APPROVED', redirect_url: '', wompi_id: 'wompi-nequi-2' }),
+        }),
+      );
+      const processRequest = page.waitForRequest(
+        (req) => req.url().includes('/api/payment/process/') && req.method() === 'POST',
+      );
+
+      await page.goto(`/payment?order=${ORDER_NUMBER}&deposit=64000`);
+      await waitForPageLoad(page);
+      await page.getByRole('button', { name: /Nequi/ }).first().click();
+      await page.getByPlaceholder('3001234567').fill('3009876543');
+      await page.getByRole('button', { name: /Pagar/ }).click();
+
+      const body = (await processRequest).postDataJSON() as Record<string, unknown>;
+      expect(body).toMatchObject({ method: 'NEQUI', ...bothPermissions });
+      await page.waitForURL(/\/order-confirmed\?order=/);
     },
   );
 

@@ -13,6 +13,8 @@ logger = logging.getLogger(__name__)
 
 # Asked when the payment page opens, for each of the two addresses: a slow Wompi must not hold the shop.
 ACCEPTANCE_TIMEOUT_SECONDS = 3
+# What Wompi answered on 2026-12-23 to an empty public key (400 and 401) and to a wrong one (422).
+PUBLIC_KEY_REFUSED_STATUSES = (400, 401, 422)
 
 
 def _normalize_phone_e164_co(raw: str) -> str:
@@ -356,6 +358,9 @@ class WompiService:
         The address with the key in the path is the previous one, and Wompi announced its end for
         2026-10-31. It stays as the second try, so a problem with the current one does not stop the sales.
         Browsers are not allowed to call the current one, so the payment page asks this server.
+
+        Both tries carry the public key of this server. If that key is the problem, both fail, and the
+        page asks the previous address with its own.
         """
         api_url, public_key = WompiService._api_url(), WompiService._public_key()
         tokens = WompiService._request_acceptance(f'{api_url}/merchants/info', {'x-merchant-public-key': public_key})
@@ -365,7 +370,7 @@ class WompiService:
         if tokens:
             logger.warning('WOMPI_MERCHANT_INFO_FALLBACK: only the previous address gave the acceptance tokens')
             return tokens
-        logger.error('WOMPI_MERCHANT_INFO_FAILED: no address gave the acceptance tokens, so nobody can pay')
+        logger.error('WOMPI_MERCHANT_INFO_FAILED: no address gave the acceptance tokens to this server')
         return {}
 
     @staticmethod
@@ -385,6 +390,8 @@ class WompiService:
             # KeyError and TypeError: it answered something else. The message can carry the key, so it is not logged.
             status_code = getattr(getattr(exc, 'response', None), 'status_code', None)
             logger.warning('Wompi acceptance request failed (error_type=%s status=%s)', type(exc).__name__, status_code)
+            if status_code in PUBLIC_KEY_REFUSED_STATUSES:
+                logger.error('WOMPI_PUBLIC_KEY_REFUSED: check WOMPI_PUBLIC_KEY on this server, it is empty or wrong')
             return {}
         return tokens if tokens['acceptance_token'] and tokens['personal_auth_token'] else {}
 

@@ -138,6 +138,41 @@ describe('paymentService', () => {
       expect(mockGet).toHaveBeenCalledWith('/payment/acceptance/ORD-001/', orderGrantConfig)
       expect(global.fetch).not.toHaveBeenCalled()
     })
+
+    it('asks the previous address with the key of the page when the shop cannot get them', async () => {
+      // Fails if a problem in the shop's server, such as a wrong key there, stops every sale.
+      const mockFetch = global.fetch as jest.Mock
+      mockGet.mockRejectedValue({ response: { status: 502 } })
+      mockFetch.mockResolvedValue({
+        json: jest.fn().mockResolvedValue({
+          data: {
+            presigned_acceptance: { acceptance_token: 'tok-previous', permalink: 'https://wompi.co/terms' },
+            presigned_personal_data_auth: { acceptance_token: 'tok-previous-personal' },
+          },
+        }),
+      })
+      storeOrderAccess('ORD-001', orderGrant)
+
+      expect(await paymentService.getAcceptanceTokens('ORD-001')).toEqual({
+        acceptance_token: 'tok-previous',
+        acceptance_permalink: 'https://wompi.co/terms',
+        personal_auth_token: 'tok-previous-personal',
+      })
+
+      expect(mockFetch.mock.calls).toEqual([['https://sandbox.wompi.co/v1/merchants/pub_test_jest']])
+    })
+
+    it.each([
+      { does: 'refuses the key', answer: { error: { type: 'INPUT_VALIDATION_ERROR' } } },
+      { does: 'gives only one of the two', answer: { data: { presigned_acceptance: { acceptance_token: 'tok-previous' } } } },
+    ])('gives none when the previous address $does', async ({ answer }) => {
+      // Fails if the page takes half a permission for a whole one and lets the buyer try a charge.
+      const mockFetch = global.fetch as jest.Mock
+      mockGet.mockRejectedValue({ response: { status: 502 } })
+      mockFetch.mockResolvedValue({ json: jest.fn().mockResolvedValue(answer) })
+
+      await expect(paymentService.getAcceptanceTokens('ORD-001')).rejects.toThrow('Wompi no dio los 2 permisos para cobrar.')
+    })
   })
 
   describe('processCard', () => {

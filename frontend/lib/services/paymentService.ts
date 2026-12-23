@@ -61,6 +61,20 @@ export type AcceptanceTokens = {
   personal_auth_token: string
 }
 
+// Wompi announced the end of this address for 2026-10-31. A browser can still call it, with the key of the page.
+async function askPreviousAddress(): Promise<AcceptanceTokens> {
+  assertWompiConfigured()
+  const resp = await fetch(`${WOMPI_API_URL}/merchants/${WOMPI_PUBLIC_KEY}`)
+  const { data } = await resp.json()
+  const tokens = {
+    acceptance_token: data?.presigned_acceptance?.acceptance_token ?? '',
+    acceptance_permalink: data?.presigned_acceptance?.permalink ?? '',
+    personal_auth_token: data?.presigned_personal_data_auth?.acceptance_token ?? '',
+  }
+  if (!tokens.acceptance_token || !tokens.personal_auth_token) throw new Error('Wompi no dio los 2 permisos para cobrar.')
+  return tokens
+}
+
 export const paymentService = {
   getInfo: (orderNumber: string) =>
     api.get<PaymentInfo>(`/payment/info/${orderNumber}/`, orderAccessConfig(orderNumber)).then((r) => r.data),
@@ -84,8 +98,11 @@ export const paymentService = {
       .then((r) => r.data),
 
   // The shop's server asks Wompi for these: a browser is not allowed to call the address that gives them.
-  getAcceptanceTokens: (orderNumber: string) =>
-    api.get<AcceptanceTokens>(`/payment/acceptance/${orderNumber}/`, orderAccessConfig(orderNumber)).then((r) => r.data),
+  // If the server cannot get them, a wrong key there for example, the page asks on its own as it always did.
+  getAcceptanceTokens: (orderNumber: string): Promise<AcceptanceTokens> =>
+    api
+      .get<AcceptanceTokens>(`/payment/acceptance/${orderNumber}/`, orderAccessConfig(orderNumber))
+      .then((r) => r.data, askPreviousAddress),
 
   processCard: (orderNumber: string, cardToken: string, acceptanceToken: string, personalAuthToken: string) =>
     api
