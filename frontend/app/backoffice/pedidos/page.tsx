@@ -143,9 +143,12 @@ export default function PedidosAdminPage() {
 
   async function handleTrackingUpdate(orderNumber: string) {
     const trackingNum = trackingInputs[orderNumber]?.trim()
-    if (!trackingNum) return
     // Without a carrier here, the server keeps the one the order already has.
     const carrier = carrierInputs[orderNumber]?.trim() || undefined
+    if (!trackingNum) {
+      if (carrier) alert('Escribe también el número de guía para guardar la transportadora.')
+      return
+    }
     try {
       await orderService.updateTracking(orderNumber, trackingNum, carrier)
       setTrackingInputs((prev) => ({ ...prev, [orderNumber]: '' }))
@@ -253,6 +256,7 @@ export default function PedidosAdminPage() {
                           value={carrierInputs[o.order_number] ?? ''}
                           onChange={(e) => setCarrierInputs((prev) => ({ ...prev, [o.order_number]: e.target.value }))}
                           placeholder="Transportadora..."
+                          aria-label="Transportadora"
                           maxLength={100}
                           style={shippingInputStyle}
                         />
@@ -260,6 +264,7 @@ export default function PedidosAdminPage() {
                           value={trackingInputs[o.order_number] ?? ''}
                           onChange={(e) => setTrackingInputs((prev) => ({ ...prev, [o.order_number]: e.target.value }))}
                           placeholder="Guía..."
+                          aria-label="Número de guía"
                           style={shippingInputStyle}
                         />
                       </div>

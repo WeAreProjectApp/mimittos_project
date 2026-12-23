@@ -275,6 +275,21 @@ describe('PedidosAdminPage', () => {
     expect(screen.getByPlaceholderText('Transportadora...')).toHaveValue('')
   })
 
+  it('asks for the tracking number when only the carrier is typed', async () => {
+    // Fails if staff believe that the carrier was saved when nothing was sent.
+    mockListOrders.mockResolvedValueOnce(ordersPage([sampleOrder]))
+    const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {})
+    const user = userEvent.setup()
+    render(<PedidosAdminPage />)
+
+    await user.type(await screen.findByLabelText('Transportadora'), 'Servientrega')
+    await user.click(screen.getByRole('button', { name: '✓' }))
+
+    expect(alertSpy).toHaveBeenCalledWith('Escribe también el número de guía para guardar la transportadora.')
+    expect(mockUpdateTracking).toHaveBeenCalledTimes(0)
+    alertSpy.mockRestore()
+  })
+
   it('does not submit tracking when the input is empty', async () => {
     // quality: allow-mock-only (not calling the tracking service is the validation contract for an empty input)
     mockListOrders.mockResolvedValueOnce(ordersPage([sampleOrder]))
