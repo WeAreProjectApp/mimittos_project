@@ -1,5 +1,4 @@
 import uuid
-from functools import partial
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
@@ -217,10 +216,9 @@ class OrderService:
             notes=notes,
         )
 
-        transaction.on_commit(
-            partial(NotificationService.notify_status_change, order, new_status),
-            robust=True,
-        )
+        # Not a `partial`: Django logs the name of the function that failed, and a partial has none. That
+        # second error would reach whoever is waiting, like a buyer whose payment has just gone through.
+        transaction.on_commit(lambda: NotificationService.notify_status_change(order, new_status), robust=True)
 
         return order
 

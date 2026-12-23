@@ -1,7 +1,6 @@
 import hashlib
 import hmac
 import logging
-from functools import partial
 
 import requests
 from django.conf import settings
@@ -73,7 +72,7 @@ class WompiService:
             if new_status == WompiTransaction.Status.APPROVED:
                 order = OrderService.update_status(order, Order.Status.PAYMENT_CONFIRMED, notes=notes)
                 tx.order = order
-                transaction.on_commit(partial(NotificationService.notify_new_order_admin, order), robust=True)
+                transaction.on_commit(lambda: NotificationService.notify_new_order_admin(order), robust=True)
             elif cancel_failed and new_status in (
                 WompiTransaction.Status.DECLINED, WompiTransaction.Status.VOIDED, WompiTransaction.Status.ERROR,
             ):
@@ -95,7 +94,7 @@ class WompiService:
             reason, tx.reference, provider_id, tx.wompi_id, order.status,
         )
         transaction.on_commit(
-            partial(NotificationService.notify_payment_review, order, tx.reference, provider_id, reason),
+            lambda: NotificationService.notify_payment_review(order, tx.reference, provider_id, reason),
             robust=True,
         )
 

@@ -14,6 +14,7 @@ also decides how much of Wompi's raw error is surfaced as `wompi_detail`.
 from unittest.mock import MagicMock, patch
 
 import pytest
+from django.test import override_settings
 from rest_framework.test import APIClient
 
 from base_feature_app.models import Order, OrderStatusHistory, WompiTransaction
@@ -177,6 +178,27 @@ def test_process_payment_502_uses_raw_text_when_body_is_not_json(mock_process, a
 
     assert response.status_code == 502
     assert response.data['wompi_detail'] == '<html>502 Bad Gateway</html>'
+
+
+# ---------------------------------------------------------------------------
+# 200 — the payment went through and only its email failed
+# ---------------------------------------------------------------------------
+
+@pytest.mark.django_db(transaction=True)
+@patch('base_feature_project.tasks.send_order_confirmation_email', side_effect=ConnectionError)
+@patch('base_feature_app.services.wompi_service.requests.post')
+@override_settings(ADMIN_EMAIL='admin@example.com')
+def test_approved_card_is_confirmed_with_the_task_queue_down(wompi_post, _queue_down, api_client, wompi_tx, mailoutbox):
+    """Catches: a buyer who was charged reading that the payment failed, and a shop that never hears of the order."""
+    wompi_post.return_value = MagicMock(status_code=201)
+    wompi_post.return_value.json.return_value = {
+        'data': {'id': 'paid-card', 'status': 'APPROVED', 'payment_method_type': 'CARD'},
+    }
+
+    response = api_client.post(_PROCESS_URL, _card_payload(wompi_tx.order.order_number), format='json')
+
+    assert (response.status_code, response.data.get('status')) == (200, 'APPROVED')
+    assert [message.to for message in mailoutbox] == [['admin@example.com']]
 
 
 # ---------------------------------------------------------------------------
