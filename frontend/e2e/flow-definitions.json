@@ -1313,6 +1313,20 @@
         "display"
       ]
     },
+    "backoffice-peluch-color-photo-delete": {
+      "name": "Delete persisted peluch color photo",
+      "module": "backoffice",
+      "roles": [
+        "staff"
+      ],
+      "priority": "P2",
+      "description": "En /backoffice/peluches/[slug], staff elimina una foto de color persistida mediante DELETE /api/peluches/{slug}/color-image/{colorSlug}/{photoId}/. Sólo una respuesta 204 quita la foto seleccionada; 404, 500 o fallo de red conservan todas las fotos persistidas y muestran «No pudimos confirmar la eliminación de la imagen. Intenta de nuevo.»",
+      "expectedSpecs": 4,
+      "outcomes": [
+        "success",
+        "failure"
+      ]
+    },
     "backoffice-peluch-create-cancel-discards-draft": {
       "name": "Cancel discard draft peluch",
       "module": "backoffice",
