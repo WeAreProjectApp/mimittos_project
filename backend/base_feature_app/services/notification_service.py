@@ -36,10 +36,18 @@ def _money(value) -> str:
         return f'${value} COP'
 
 
+def _paid_online(order: Order) -> int:
+    """Return what the customer paid online: everything, or the deposit.
+
+    The orders from before `amount_paid_now` existed hold 0 there, and all of them are deposits.
+    """
+    return order.amount_paid_now if order.payment_mode == Order.PaymentMode.FULL else order.deposit_amount
+
+
 def _payment_summary(order: Order, *, deposit_label: str) -> tuple[str, str]:
     """Describe the persisted payment without replacing it with the deposit quote."""
     label = 'Pago realizado' if order.payment_mode == Order.PaymentMode.FULL else deposit_label
-    return label, _money(order.amount_paid_now)
+    return label, _money(_paid_online(order))
 
 
 class NotificationService:
@@ -235,7 +243,7 @@ class NotificationService:
             return False
         payment_label, payment_amount = _payment_summary(order, deposit_label='Abono')
         # `total_amount` is only the products: what was paid plus the balance also holds shipping and discount.
-        order_total = _money(order.amount_paid_now + order.balance_amount)
+        order_total = _money(_paid_online(order) + order.balance_amount)
         subject = f'Nuevo pedido Peluchelandia — {order.order_number}'
         body = (
             f'Nuevo pedido recibido:\n\n'

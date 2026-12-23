@@ -180,6 +180,24 @@ def test_panel_income_is_what_the_customer_paid_online(amounts, income):
 
 @pytest.mark.django_db
 @freeze_time('2026-04-22 12:00:00')
+def test_panel_income_adds_every_way_of_paying():
+    """A full payment, a deposit and an old order on the same day add what came in with each one."""
+    paid = {'status': Order.Status.PAYMENT_CONFIRMED, 'deposit': 30000}
+    _make_order(**paid, payment_mode=Order.PaymentMode.FULL, amount_paid_now=55000)
+    _make_order(**paid, amount_paid_now=30000)
+    _make_order(**paid, amount_paid_now=0)
+
+    kpis = AnalyticsService.get_kpis(for_date=date(2026, 4, 22))
+    dashboard = AnalyticsService.get_dashboard_data(date(2026, 4, 1), date(2026, 4, 30))
+
+    # Bug it catches: a sum that applies the rule of one order to the whole day.
+    assert kpis['confirmed_deposits'] == 115000
+    assert dashboard['confirmed_revenue'] == 115000
+    assert dashboard['daily_orders'] == [{'date': '22/04', 'orders': 3, 'revenue': 115000}]
+
+
+@pytest.mark.django_db
+@freeze_time('2026-04-22 12:00:00')
 def test_get_kpis_counts_in_production_orders():
     """Falla si los pedidos en producción dejan de contarse globalmente."""
     _make_order(status=Order.Status.IN_PRODUCTION, deposit=20000)

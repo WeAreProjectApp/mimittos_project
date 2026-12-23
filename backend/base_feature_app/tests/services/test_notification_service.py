@@ -40,7 +40,8 @@ def base_order(db):
 @pytest.fixture(params=[
     (Order.PaymentMode.FULL, 154000, 0, 'Pago realizado', 'Pago realizado', '$154,000 COP'),
     (Order.PaymentMode.DEPOSIT, 80000, 90000, 'Abono pagado', 'Abono', '$80,000 COP'),
-], ids=['full', 'deposit'])
+    (Order.PaymentMode.DEPOSIT, 0, 90000, 'Abono pagado', 'Abono', '$80,000 COP'),
+], ids=['full', 'deposit', 'order-older-than-the-paid-amount'])
 def paid_order(base_order, request):
     mode, amount, balance, customer_label, admin_label, expected_amount = request.param
     base_order.payment_mode = mode
@@ -275,6 +276,7 @@ def test_admin_notification_html_reports_paid_amount(paid_order, mailoutbox):
 @pytest.mark.parametrize(('payment_mode', 'paid', 'balance', 'total'), [
     pytest.param(Order.PaymentMode.DEPOSIT, 60000, 70000, '$130,000 COP', id='deposit-with-shipping'),
     pytest.param(Order.PaymentMode.FULL, 118000, 0, '$118,000 COP', id='full-payment-with-discount'),
+    pytest.param(Order.PaymentMode.DEPOSIT, 0, 60000, '$120,000 COP', id='order-older-than-the-paid-amount'),
 ])
 def test_admin_notification_total_is_what_the_order_costs(base_order, mailoutbox, payment_mode, paid, balance, total):
     """The shop takes the payment off this total to know what the courier has to collect."""
