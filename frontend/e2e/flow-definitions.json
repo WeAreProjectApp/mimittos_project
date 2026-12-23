@@ -741,6 +741,20 @@
         "failure"
       ]
     },
+    "backoffice-order-detail": {
+      "name": "Open the current backoffice order detail",
+      "module": "backoffice",
+      "roles": [
+        "staff"
+      ],
+      "priority": "P2",
+      "description": "Staff opens an order row on /backoffice/pedidos in a dialog named Detalle del pedido <number>. After closing A and opening B, late success or failure from A cannot replace B data, show an obsolete error or finish B loading. A successful current request displays its customer and address; a failed current request shows No se pudo cargar el detalle del pedido. in the closable B dialog without previous order data.",
+      "expectedSpecs": 3,
+      "outcomes": [
+        "success",
+        "failure"
+      ]
+    },
     "backoffice-peluch-list": {
       "name": "Backoffice peluch list",
       "module": "backoffice",
@@ -1260,10 +1274,11 @@
         "staff"
       ],
       "priority": "P3",
-      "description": "Staff toggles active, edits message and colors on /backoffice/configuracion, and clicks 'Guardar cinta'; PUT /api/content/promo_banner/ persists the JSON and button shows ✓ Guardado",
+      "description": "Staff on /backoffice/configuracion first loads the existing promo banner with GET /api/content/promo_banner/. Its controls and Guardar cinta remain disabled while loading or after a failed read. Failure shows No se pudo cargar la cinta de promoción. Intenta de nuevo. and offers Reintentar carga; a successful manual retry installs the server values and enables editing. Staff edits and saves via PUT, which shows ✓ Guardado after success. Empty content_json is a valid read using the existing defaults; hero loading is independent.",
       "expectedSpecs": 1,
       "outcomes": [
-        "success"
+        "success",
+        "failure"
       ]
     },
     "backoffice-hero-image-upload": {

@@ -84,6 +84,7 @@ export const APP_DASHBOARD_ACCESS = ['@flow:app-dashboard-access', '@module:app'
 export const BACKOFFICE_LOGIN = ['@flow:backoffice-login', '@module:backoffice', '@priority:P2'];
 export const BACKOFFICE_DASHBOARD_DISPLAY = ['@flow:backoffice-dashboard-display', '@module:backoffice', '@priority:P2'];
 export const BACKOFFICE_ORDER_MANAGEMENT = ['@flow:backoffice-order-management', '@module:backoffice', '@priority:P2'];
+export const BACKOFFICE_ORDER_DETAIL = ['@flow:backoffice-order-detail', '@module:backoffice', '@priority:P2'];
 
 // ── Payment ──
 export const PAYMENT_PAGE_DISPLAY = ['@flow:payment-page-display', '@module:payment', '@priority:P1'];
