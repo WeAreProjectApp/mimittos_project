@@ -88,10 +88,12 @@ def _photo_cut_in_half():
     return SimpleUploadedFile('foto.jpg', content[:len(content) // 2], content_type='image/jpeg')
 
 
-def _half_transparent_png(width, height):
-    """Build a PNG whose left half is fully transparent."""
+def _half_transparent_png(width, height, colours=None):
+    """Build a PNG whose left half is fully transparent, with a palette if `colours` is given."""
     image = Image.new('RGBA', (width, height), (*TERRACOTTA, 255))
     image.paste((0, 0, 0, 0), (0, 0, width // 2, height))
+    if colours:
+        image = image.quantize(colours)
     buffer = io.BytesIO()
     image.save(buffer, format='PNG')
     return SimpleUploadedFile('dibujo.png', buffer.getvalue(), content_type='image/png')
@@ -190,12 +192,16 @@ def test_customer_damaged_photo_is_refused_and_leaves_nothing(api_client, tmp_pa
 
 
 @pytest.mark.django_db
-def test_customer_transparent_png_is_stored_on_white(api_client, tmp_path):
+@pytest.mark.parametrize('colours', [
+    pytest.param(None, id='as-it-was-drawn'),
+    pytest.param(16, id='shrunk-to-a-palette'),
+])
+def test_customer_transparent_png_is_stored_on_white(api_client, tmp_path, colours):
     """Transparent areas of a customer's PNG become white and the drawing keeps its colour."""
     with override_settings(MEDIA_ROOT=str(tmp_path)):
         response = api_client.post(
             '/api/media/upload/',
-            {'file': _half_transparent_png(2400, 1600), 'media_type': 'huella_image'},
+            {'file': _half_transparent_png(2400, 1600, colours), 'media_type': 'huella_image'},
             format='multipart',
         )
 
@@ -245,6 +251,22 @@ def test_hero_photo_is_stored_the_way_it_was_taken(admin_client, tmp_path):
 
 
 @pytest.mark.django_db
+def test_cut_out_hero_photo_is_stored_on_white(admin_client, tmp_path):
+    """A home page photo without background gets a white one."""
+    with override_settings(MEDIA_ROOT=str(tmp_path)):
+        response = admin_client.post(
+            '/api/content/hero-image/upload/', {'image': _half_transparent_png(1000, 600)}, format='multipart',
+        )
+
+        assert response.status_code == 200
+        stored = _read_image(next((tmp_path / 'site').glob('hero-*.jpg')))
+
+    # Bug it catches: a home page photo on a black background.
+    assert stored.getpixel((250, 300)) == pytest.approx(WHITE, abs=6)
+    assert stored.getpixel((750, 300)) == pytest.approx(TERRACOTTA, abs=6)
+
+
+@pytest.mark.django_db
 def test_catalog_photo_is_stored_the_way_it_was_taken(admin_client, tmp_path):
     """A plush photo taken with the phone upright stays upright in the catalog."""
     peluch = PeluchFactory()
@@ -263,9 +285,12 @@ def test_catalog_photo_is_stored_the_way_it_was_taken(admin_client, tmp_path):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize('build_upload', [_jpeg_photo, _half_transparent_png], ids=['jpeg', 'transparent-png'])
-def test_catalog_photo_is_stored_with_its_panel_thumbnail(admin_client, tmp_path, build_upload):
-    """A photo added from the panel is reduced to 1400 px and gets its 100 px thumbnail."""
+@pytest.mark.parametrize(('build_upload', 'left_half'), [
+    pytest.param(_jpeg_photo, TERRACOTTA, id='jpeg'),
+    pytest.param(_half_transparent_png, WHITE, id='transparent-png'),
+])
+def test_catalog_photo_is_stored_with_its_panel_thumbnail(admin_client, tmp_path, build_upload, left_half):
+    """A photo added from the panel is reduced to 1400 px, on white, and gets its 100 px thumbnail."""
     peluch = PeluchFactory()
 
     with override_settings(MEDIA_ROOT=str(tmp_path)):
@@ -282,10 +307,11 @@ def test_catalog_photo_is_stored_with_its_panel_thumbnail(admin_client, tmp_path
             get_thumbnailer(attachment.file).get_thumbnail({'crop': True, 'size': (100, 100)}).path,
         )
 
-    # Bug it catches: catalog photos or panel thumbnails broken by a library upgrade.
+    # Bug it catches: a cut-out plush on a black square, or photos and thumbnails broken by a library upgrade.
     assert stored.format == 'JPEG'
     assert stored.size == (1400, 1050)
     assert (attachment.image_width, attachment.image_height) == (1400, 1050)
+    assert stored.getpixel((350, 525)) == pytest.approx(left_half, abs=6)
     assert stored.getpixel((1050, 525)) == pytest.approx(TERRACOTTA, abs=6)
     assert thumbnail.size == (100, 100)
     assert thumbnail.getpixel((75, 50)) == pytest.approx(TERRACOTTA, abs=6)
