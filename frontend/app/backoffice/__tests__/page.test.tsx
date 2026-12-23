@@ -82,6 +82,8 @@ describe('BackofficeDashboard', () => {
     await waitFor(() => {
       expect(screen.getByText('Pedidos nuevos hoy')).toBeInTheDocument()
     })
+    // Fails if the income card names only the deposits, when it also holds the full payments.
+    expect(screen.getByText('Pagos en línea confirmados hoy').parentElement).toHaveTextContent('$150.000')
   })
 
   it('reloads analytics with the dates the staff applies', async () => {
@@ -100,7 +102,7 @@ describe('BackofficeDashboard', () => {
     await user.click(screen.getByRole('button', { name: 'Aplicar' }))
 
     // Fails if applying a period leaves the real analytics request on its initial dates.
-    expect(await screen.findByText('9 pedidos · $123.000 en abonos confirmados')).toBeInTheDocument()
+    expect(await screen.findByText('9 pedidos · $123.000 en pagos en línea confirmados')).toBeInTheDocument()
     expect(mockApi.get).toHaveBeenLastCalledWith('/analytics/dashboard/', {
       params: { date_from: '2026-04-01', date_to: '2026-04-30' },
     })

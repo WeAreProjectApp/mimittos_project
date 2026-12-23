@@ -107,7 +107,7 @@ export default function BackofficeDashboard() {
             { label: 'Pedidos nuevos hoy', value: String(kpis.new_orders ?? 0), color: 'var(--coral)' },
             { label: 'En producción', value: String(kpis.in_production ?? 0), color: '#B8696F' },
             { label: 'Por despachar', value: String(kpis.pending_dispatch ?? 0), color: '#1976D2' },
-            { label: 'Abonos confirmados hoy', value: fmt(kpis.confirmed_deposits ?? 0), color: '#2E7D32' },
+            { label: 'Pagos en línea confirmados hoy', value: fmt(kpis.confirmed_deposits ?? 0), color: '#2E7D32' },
           ].map(({ label, value, color }) => (
             <div key={label} style={{ background: '#fff', borderRadius: 'var(--radius-md)', padding: '20px 22px', boxShadow: 'var(--shadow-sm)', borderLeft: `4px solid ${color}` }}>
               <div style={{ fontSize: 11, color: 'var(--gray-warm)', textTransform: 'uppercase', letterSpacing: '.08em', fontWeight: 700, marginBottom: 8 }}>{label}</div>
@@ -135,7 +135,7 @@ export default function BackofficeDashboard() {
         <h2 style={{ fontFamily: "'Quicksand', sans-serif", fontWeight: 700, fontSize: 18, color: 'var(--navy)', marginBottom: 4 }}>Analytics del período</h2>
         {data && (
           <p style={{ fontSize: 13, color: 'var(--gray-warm)' }}>
-            {data.total_orders} pedidos · {fmt(data.confirmed_revenue)} en abonos confirmados
+            {data.total_orders} pedidos · {fmt(data.confirmed_revenue)} en pagos en línea confirmados
           </p>
         )}
       </div>

@@ -2,14 +2,28 @@ import csv
 import io
 from datetime import date
 
-from django.db.models import Case, Count, DecimalField, Exists, OuterRef, Prefetch, Q, Sum, When
+from django.db.models import Case, Count, DecimalField, Exists, F, OuterRef, Prefetch, Q, Sum, When
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
-from base_feature_app.models import Order, OrderItem, PageView, Peluch
+from base_feature_app.models import Order, OrderItem, PageView, Peluch, WompiTransaction
 
 
 EXPORT_ORDER_CHUNK_SIZE = 100
+
+# What the customer paid online for an order: everything, or the deposit. The orders from before
+# `amount_paid_now` existed hold 0 there, and all of them are deposits.
+PAID_ONLINE = Case(
+    When(payment_mode=Order.PaymentMode.FULL, then='amount_paid_now'),
+    default='deposit_amount',
+)
+
+
+def _money_came_in(order) -> bool:
+    """Tell whether an order was paid. One that is cancelled may have been, and then the shop has to give it back."""
+    if order.status == Order.Status.CANCELLED:
+        return order.payment_status == WompiTransaction.Status.APPROVED
+    return order.status != Order.Status.PENDING_PAYMENT
 
 
 def _csv_safe_cell(value):
@@ -32,7 +46,7 @@ class AnalyticsService:
         kpis = Order.objects.aggregate(
             new_orders=Count('pk', filter=Q(created_at__date=for_date)),
             confirmed_deposits=Sum(
-                'deposit_amount',
+                PAID_ONLINE,
                 filter=Q(
                     status__in=[
                         Order.Status.PAYMENT_CONFIRMED,
@@ -72,7 +86,7 @@ class AnalyticsService:
                 count=Count('id'),
                 revenue=Sum(
                     Case(
-                        When(status__in=confirmed_statuses, then='deposit_amount'),
+                        When(status__in=confirmed_statuses, then=PAID_ONLINE),
                         default=0,
                         output_field=DecimalField(),
                     )
@@ -167,7 +181,7 @@ class AnalyticsService:
         orders = Order.objects.filter(
             created_at__date__gte=date_from,
             created_at__date__lte=date_to,
-        ).prefetch_related(
+        ).annotate(paid_online=PAID_ONLINE, payment_status=F('payment__status')).prefetch_related(
             Prefetch(
                 'items',
                 queryset=OrderItem.objects.select_related('peluch', 'size', 'color'),
@@ -179,7 +193,7 @@ class AnalyticsService:
 
         writer.writerow([
             'Número pedido', 'Fecha', 'Cliente', 'Email', 'Ciudad', 'Departamento',
-            'Estado', 'Total', 'Abono', 'Saldo', 'Guía', 'Transportadora',
+            'Estado', 'Total', 'Pagado en línea', 'Saldo', 'Guía', 'Transportadora',
             'Peluche', 'Tamaño', 'Color', 'Cantidad', 'Precio unitario',
         ])
 
@@ -193,8 +207,8 @@ class AnalyticsService:
                     order.city,
                     order.department,
                     order.get_status_display(),
-                    order.total_amount,
-                    order.deposit_amount,
+                    order.paid_online + order.balance_amount,  # `total_amount` is only the products.
+                    order.paid_online if _money_came_in(order) else 0,
                     order.balance_amount,
                     order.tracking_number,
                     order.shipping_carrier,
