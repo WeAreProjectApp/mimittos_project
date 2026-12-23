@@ -15,7 +15,7 @@ Tasks:
 """
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from io import StringIO
 from pathlib import Path
 
@@ -212,12 +212,15 @@ def silk_reports_cleanup():
 # PELUCHELANDIA — EMAIL NOTIFICATION TASKS
 # ============================================================================
 
-def _send_or_hold(task, order_id: int, *, status: str, held: bool, notify, label: str) -> None:
+def _send_or_hold(
+    task, order_id: int, *, status: str, previous_email_at: datetime | None, notify, label: str,
+) -> None:
     """Send a status email, or queue it again for when the order can receive it.
 
     An order gets at most one automated email a day. The one that comes too soon waits
-    for its turn. It is dropped only if the order has moved on, because then what it
-    says is no longer true.
+    for its turn, and keeps when the email before it went out. A held email is dropped in
+    two cases: the order has moved on, so what it says is no longer true, or another email
+    went out while it waited. That one said the same, or the newer status has its own task.
     """
     from base_feature_app.models import Order
     from base_feature_app.services.notification_service import automated_email_wait
@@ -226,43 +229,51 @@ def _send_or_hold(task, order_id: int, *, status: str, held: bool, notify, label
     if order is None:
         order_logger.warning('Order %s not found for %s email.', order_id, label)
         return
-    if held and order.status != status:
-        order_logger.info('Order %s moved on: its held %s email was dropped.', order_id, label)
-        return
+    if previous_email_at is not None:
+        if order.status != status:
+            order_logger.info('Order %s moved on: its held %s email was dropped.', order_id, label)
+            return
+        if order.last_automated_email_at != previous_email_at:
+            order_logger.info('Order %s got another email: its held %s one was dropped.', order_id, label)
+            return
     wait = automated_email_wait(order)
     if wait:
-        task.schedule((order_id,), {'held': True}, delay=wait.total_seconds())
+        task.schedule((order_id,), {'previous_email_at': order.last_automated_email_at}, delay=wait.total_seconds())
+        order_logger.info('Order %s: its %s email was held for %s.', order_id, label, wait)
         return
     notify(order)
 
 
 @db_task()
-def send_order_confirmation_email(order_id: int, held: bool = False):
+def send_order_confirmation_email(order_id: int, previous_email_at: datetime | None = None):
     from base_feature_app.models import Order
     from base_feature_app.services.notification_service import NotificationService
     _send_or_hold(
-        send_order_confirmation_email, order_id, status=Order.Status.PAYMENT_CONFIRMED, held=held,
-        notify=NotificationService.notify_order_confirmation, label='confirmation',
+        send_order_confirmation_email, order_id, status=Order.Status.PAYMENT_CONFIRMED,
+        previous_email_at=previous_email_at, notify=NotificationService.notify_order_confirmation,
+        label='confirmation',
     )
 
 
 @db_task()
-def send_production_started_email(order_id: int, held: bool = False):
+def send_production_started_email(order_id: int, previous_email_at: datetime | None = None):
     from base_feature_app.models import Order
     from base_feature_app.services.notification_service import NotificationService
     _send_or_hold(
-        send_production_started_email, order_id, status=Order.Status.IN_PRODUCTION, held=held,
-        notify=NotificationService.notify_production_started, label='production',
+        send_production_started_email, order_id, status=Order.Status.IN_PRODUCTION,
+        previous_email_at=previous_email_at, notify=NotificationService.notify_production_started,
+        label='production',
     )
 
 
 @db_task()
-def send_order_shipped_email(order_id: int, held: bool = False):
+def send_order_shipped_email(order_id: int, previous_email_at: datetime | None = None):
     from base_feature_app.models import Order
     from base_feature_app.services.notification_service import NotificationService
     _send_or_hold(
-        send_order_shipped_email, order_id, status=Order.Status.SHIPPED, held=held,
-        notify=NotificationService.notify_order_shipped, label='shipped',
+        send_order_shipped_email, order_id, status=Order.Status.SHIPPED,
+        previous_email_at=previous_email_at, notify=NotificationService.notify_order_shipped,
+        label='shipped',
     )
 
 
