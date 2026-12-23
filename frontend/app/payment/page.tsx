@@ -168,9 +168,9 @@ function PaymentContent() {
     setBanksFailed(false)
     paymentService.getPseBanks()
       .then((list) => {
-        setBanks(list)
         // The server answers with an empty list when Wompi does not send the banks.
-        setBanksFailed(list.length === 0)
+        if (list.length === 0) setBanksFailed(true)
+        else setBanks(list)
       })
       .catch(() => setBanksFailed(true))
   }, [])
@@ -436,7 +436,7 @@ function PaymentContent() {
                   </option>
                 ))}
               </select>
-              {banksFailed && (
+              {banksFailed && banks.length === 0 && (
                 <p role="alert" style={{ fontSize: 13, color: '#c23b3b', margin: 0 }}>
                   No pudimos cargar los bancos.{' '}
                   <button type="button" onClick={loadBanks} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--coral)', fontFamily: 'inherit', fontSize: 'inherit', fontWeight: 700, cursor: 'pointer' }}>
