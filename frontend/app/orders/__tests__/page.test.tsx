@@ -38,6 +38,30 @@ describe('OrdersPage', () => {
     })
   })
 
+  it.each([
+    { payment: 'a full payment', amounts: { payment_mode: 'full', amount_paid_now: 115200, balance_amount: 0 }, summary: '💳 Pago completo $115.200 · Saldo $0' },
+    { payment: 'a deposit', amounts: { payment_mode: 'deposit', amount_paid_now: 64000, balance_amount: 64000 }, summary: '💳 Abono $64.000 · Saldo $64.000' },
+  ])('shows what was charged for $payment', async ({ amounts, summary }) => {
+    // Fails if someone who paid everything sees the deposit they did not choose.
+    mockGetMyOrders.mockResolvedValue([
+      {
+        order_number: 'PELUCH-TEST-0002',
+        status: 'payment_confirmed',
+        total_amount: 128000,
+        deposit_amount: 64000,
+        city: 'Bogotá',
+        department: 'Cundinamarca',
+        customer_name: 'Ana García',
+        created_at: '2026-04-20T10:00:00Z',
+        ...amounts,
+      },
+    ])
+
+    render(<OrdersPage />)
+
+    expect(await screen.findByText(summary)).toBeInTheDocument()
+  })
+
   it('renders empty orders state after data loads', async () => {
     render(<OrdersPage />)
     await waitFor(() => {

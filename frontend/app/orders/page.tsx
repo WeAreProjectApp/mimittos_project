@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { orderService } from '@/lib/services/orderService'
 import { useAuthStore } from '@/lib/stores/authStore'
 import { useRequireAuth } from '@/lib/hooks/useRequireAuth'
+import { onlinePaymentAmount, onlinePaymentLabel } from '@/lib/utils/pricing'
 import type { OrderListItem, OrderStatus } from '@/lib/types'
 
 const STATUS_CONFIG: Record<OrderStatus, { label: string; bg: string; color: string; pulse: boolean }> = {
@@ -157,7 +158,7 @@ export default function OrdersPage() {
                     <span style={{ fontSize: 13, color: 'var(--gray-warm)' }}>{order.city}, {order.department}</span>
                   </div>
                   <span style={{ display: 'inline-flex', gap: 6, padding: '6px 10px', borderRadius: 8, fontSize: 11, fontWeight: 700, background: '#FFF3E0', color: '#E65100' }}>
-                    💳 Abono {fmt(order.deposit_amount)} · Saldo {fmt(order.balance_amount)}
+                    💳 {onlinePaymentLabel(order.payment_mode)} {fmt(onlinePaymentAmount(order))} · Saldo {fmt(order.balance_amount)}
                   </span>
                   <div style={{ display: 'flex', gap: 8 }}>
                     <Link href={`/tracking?order=${order.order_number}`} style={{ padding: '9px 16px', borderRadius: 999, fontSize: 12, fontWeight: 700, background: 'var(--coral)', color: '#fff', textDecoration: 'none' }}>

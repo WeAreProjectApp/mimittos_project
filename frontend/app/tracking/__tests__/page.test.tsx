@@ -33,6 +33,31 @@ describe('TrackingPage', () => {
     expect(screen.getByText('Seguimiento')).toBeInTheDocument()
   })
 
+  it('confirms the payment without calling it a deposit', async () => {
+    // Fails if someone who paid everything reads that only a deposit arrived.
+    mockUseSearchParams.mockReturnValue({ get: (key: string) => key === 'order' ? 'ORD-TRACKING' : null })
+    ;(orderService.trackOrder as jest.Mock).mockResolvedValue({
+      order_number: 'ORD-TRACKING',
+      status: 'payment_confirmed',
+      payment_status: 'approved',
+      tracking_number: '',
+      shipping_carrier: '',
+      checkout_url: '',
+      created_at: '2026-04-20T15:00:00Z',
+      updated_at: '2026-04-21T15:00:00Z',
+      customer_name: 'Test Buyer',
+      address: 'Test address',
+      city: 'Bogotá',
+      department: 'Cundinamarca',
+      items: [],
+    })
+
+    render(<Suspense fallback={null}><TrackingPage /></Suspense>)
+
+    expect(await screen.findByText('El pago fue procesado exitosamente.')).toBeInTheDocument()
+    expect(screen.getByText('Ya tenemos tu pedido.')).toBeInTheDocument()
+  })
+
   it('shows access recovery after a protected tracking lookup is rejected', async () => {
     // Fails if tracking leaves a guest at a generic failure instead of code recovery.
     mockUseSearchParams.mockReturnValue({ get: (key: string) => key === 'order' ? 'ORD-TRACKING' : null })

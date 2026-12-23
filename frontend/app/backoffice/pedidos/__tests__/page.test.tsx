@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from '@jest/globals'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 jest.mock('@/lib/services/orderService', () => ({
@@ -139,6 +139,18 @@ describe('PedidosAdminPage', () => {
     })
     expect(screen.getByText('María García')).toBeInTheDocument()
     expect(screen.getByText('Bogotá')).toBeInTheDocument()
+  })
+
+  it('shows the whole charge of an order paid in full', async () => {
+    // Fails if staff read only a deposit for a customer who already paid everything.
+    const paidInFull = { ...sampleOrder, payment_mode: 'full', amount_paid_now: 225000 }
+    mockListOrders.mockResolvedValueOnce(ordersPage([paidInFull]))
+    render(<PedidosAdminPage />)
+
+    const row = within(await screen.findByTestId('order-row-MIM-001'))
+
+    expect(row.getByText('$225.000')).toBeInTheDocument()
+    expect(row.getByText('Pago completo')).toBeInTheDocument()
   })
 
   it('refetches with status filter when a filter button is clicked', async () => {
