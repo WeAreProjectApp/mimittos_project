@@ -21,7 +21,7 @@ from .forms.user import UserChangeForm, UserCreationForm
 from .models import (
     Blog, Product, Sale, SoldProduct, User, PasswordCode,
     Category, GlobalSize, GlobalColor, Peluch, PeluchSizePrice,
-    Order, OrderItem, OrderStatusHistory, WompiTransaction,
+    Order, OrderItem, OrderStatusHistory, PaymentAttempt, WompiTransaction,
     Review, SiteContent, PageView,
 )
 from .services.admin_login_service import AdminLoginService
@@ -273,6 +273,20 @@ class OrderAdmin(admin.ModelAdmin):
     mark_as_shipped.short_description = 'Mover a "Despachado"'
 
 
+class PaymentAttemptAdmin(admin.ModelAdmin):
+    """Show every charge asked to Wompi, to compare it with its panel. Only Wompi changes them."""
+
+    list_display = ('reference', 'status', 'wompi_id', 'created_at')
+    list_filter = ('status', 'created_at')
+    search_fields = ('reference', 'wompi_id')
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
 # ============================================================================
 # PELUCHELANDIA — REVIEWS
 # ============================================================================
@@ -358,7 +372,7 @@ class BaseFeatureAdminSite(admin.AdminSite):
                 'app_label': 'orders_management',
                 'models': [
                     m for m in base_app_models
-                    if m['object_name'] in ['Order', 'WompiTransaction']
+                    if m['object_name'] in ['Order', 'WompiTransaction', 'PaymentAttempt']
                 ],
             },
             {
@@ -424,6 +438,7 @@ admin_site.register(GlobalColor, GlobalColorAdmin)
 admin_site.register(Peluch, PeluchAdmin)
 admin_site.register(Order, OrderAdmin)
 admin_site.register(WompiTransaction)
+admin_site.register(PaymentAttempt, PaymentAttemptAdmin)
 admin_site.register(Review, ReviewAdmin)
 admin_site.register(SiteContent, SiteContentAdmin)
 admin_site.register(PageView, PageViewAdmin)
