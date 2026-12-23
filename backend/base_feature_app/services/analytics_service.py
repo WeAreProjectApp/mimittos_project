@@ -17,6 +17,8 @@ PAID_ONLINE = Case(
     When(payment_mode=Order.PaymentMode.FULL, then='amount_paid_now'),
     default='deposit_amount',
 )
+# Orders with nothing paid: `PAID_ONLINE` says what they would pay.
+NOT_PAID = (Order.Status.PENDING_PAYMENT, Order.Status.CANCELLED)
 
 
 def _csv_safe_cell(value):
@@ -201,7 +203,7 @@ class AnalyticsService:
                     order.department,
                     order.get_status_display(),
                     order.paid_online + order.balance_amount,  # `total_amount` is only the products.
-                    order.paid_online,
+                    0 if order.status in NOT_PAID else order.paid_online,
                     order.balance_amount,
                     order.tracking_number,
                     order.shipping_carrier,

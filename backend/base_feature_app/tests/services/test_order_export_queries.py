@@ -46,6 +46,7 @@ def _order(index: int) -> Order:
         address='Street 1',
         city='Bogota',
         department='Cundinamarca',
+        status=Order.Status.PAYMENT_CONFIRMED,
         total_amount=10000,
         deposit_amount=5000,
         balance_amount=5000,
@@ -226,6 +227,19 @@ def test_export_orders_csv_amounts_add_up(amounts, exported_amounts):
     # Bug it catches: a full payment exported as half of the order.
     assert rows[0][7:10] == ['Total', 'Pagado en línea', 'Saldo']
     assert rows[1][7:10] == exported_amounts
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('status', [Order.Status.PENDING_PAYMENT, Order.Status.CANCELLED])
+def test_export_orders_csv_shows_nothing_paid_for_an_unpaid_order(status):
+    """The total of the order is still there, and what was paid is zero."""
+    order = _create_orders_with_items(1)[0]
+    Order.objects.filter(pk=order.pk).update(status=status, balance_amount=6500)
+
+    row = _csv_rows(AnalyticsService.export_orders_csv(date(2000, 1, 1), date(2100, 1, 1)))[1]
+
+    # Bug it catches: an order that nobody paid, exported as if its deposit had arrived.
+    assert row[7:10] == ['11500', '0', '6500']
 
 
 @pytest.mark.django_db
