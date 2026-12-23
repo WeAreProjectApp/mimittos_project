@@ -1,6 +1,7 @@
 import { test, expect } from '../test-with-coverage';
 import { waitForPageLoad } from '../fixtures';
 import {
+  ORDER_CONFIRMED_DISPLAY,
   PAYMENT_CARD_SUBMIT,
   PAYMENT_NEQUI_SUBMIT,
   PAYMENT_PSE_SUBMIT,
@@ -491,6 +492,43 @@ test.describe('Payment method submissions', () => {
       expect(body.user_type).toBeUndefined();
 
       await page.waitForURL(/bancolombia\.example\.com/);
+    },
+  );
+
+  // Bug caught: someone who pays everything reads that it is half of the order.
+  test(
+    'should call it a full payment from the payment page to the confirmation',
+    { tag: [...ORDER_CONFIRMED_DISPLAY, '@outcome:success'] },
+    async ({ page }) => {
+      await mockBaselinePaymentRoutes(page);
+      let status = 'pending';
+      await page.route('**/api/payment/info/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ...paymentInfo, status, payment_mode: 'full', amount_paid_now: 115200, balance_amount: 0 }),
+        }),
+      );
+      await page.route('**/api/payment/process/', (route) => {
+        status = 'approved';
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 'APPROVED', redirect_url: '', wompi_id: 'wompi-full-1' }),
+        });
+      });
+
+      await page.goto(`/payment?order=${ORDER_NUMBER}`);
+      await waitForPageLoad(page);
+
+      await expect(page.getByText('Pago completo', { exact: true })).toBeVisible();
+      await expect(page.getByText('$115.200', { exact: true })).toBeVisible();
+
+      await page.getByRole('button', { name: /Bancolombia/ }).click();
+      await page.getByRole('button', { name: /Pagar/ }).click();
+
+      await page.waitForURL(/\/order-confirmed\?order=/);
+      await expect(page.getByText('El pago completo fue acreditado.')).toBeVisible();
     },
   );
 });

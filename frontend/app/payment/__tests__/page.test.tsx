@@ -97,6 +97,18 @@ describe('PaymentPage', () => {
     expect(await screen.findByText(/Pago seguro · Wompi/i)).toBeInTheDocument()
   })
 
+  it.each([
+    { label: 'Pago completo', charged: '$115.200', amounts: { payment_mode: 'full', amount_paid_now: 115200, balance_amount: 0 } },
+    { label: 'Abono', charged: '$38.400', amounts: { payment_mode: 'deposit', amount_paid_now: 38400, balance_amount: 89600 } },
+  ])('announces the charge as $label', async ({ label, charged, amounts }) => {
+    // Fails if someone who pays everything reads that it is half of the order, or a 30% deposit is announced as 50%.
+    mockGetInfo.mockResolvedValue({ ...mockPaymentInfo, ...amounts })
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    expect(await screen.findByText(label)).toBeInTheDocument()
+    expect(screen.getByText(charged)).toBeInTheDocument()
+  })
+
   it('offers only NIT as document type for a legal entity in PSE', async () => {
     const user = userEvent.setup()
     render(<Suspense fallback={null}><PaymentPage /></Suspense>)
