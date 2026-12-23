@@ -1,0 +1,116 @@
+"""Photo uploads processed by the real image library.
+
+Most upload tests replace the image service with a mock or send a tiny picture,
+so a new release of the image library could break people's photos unnoticed.
+These tests send the kinds of files people upload and check what is stored.
+"""
+import io
+
+import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+from django_attachments.models import Attachment
+from easy_thumbnails.files import get_thumbnailer
+from PIL import Image
+
+from base_feature_app.models import PersonalizationMedia
+from base_feature_app.tests.factories import PeluchFactory
+
+TERRACOTTA = (200, 120, 90)
+WHITE = (255, 255, 255)
+
+
+def _jpeg_photo(width, height):
+    """Build a JPEG like the ones a phone camera produces."""
+    buffer = io.BytesIO()
+    Image.new('RGB', (width, height), TERRACOTTA).save(buffer, format='JPEG', quality=85)
+    return SimpleUploadedFile('foto.jpg', buffer.getvalue(), content_type='image/jpeg')
+
+
+def _half_transparent_png(width, height):
+    """Build a PNG whose left half is fully transparent."""
+    image = Image.new('RGBA', (width, height), (*TERRACOTTA, 255))
+    image.paste((0, 0, 0, 0), (0, 0, width // 2, height))
+    buffer = io.BytesIO()
+    image.save(buffer, format='PNG')
+    return SimpleUploadedFile('dibujo.png', buffer.getvalue(), content_type='image/png')
+
+
+def _read_image(path):
+    """Decode a stored file completely, so a truncated or corrupt one fails here."""
+    image = Image.open(path)
+    image.load()
+    return image
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('width', 'height', 'stored_size'), [
+    pytest.param(6000, 4000, (1200, 800), id='24-megapixel-landscape'),
+    pytest.param(3024, 4032, (900, 1200), id='12-megapixel-portrait'),
+    pytest.param(800, 600, (800, 600), id='small-photo-keeps-its-size'),
+])
+def test_customer_jpeg_is_stored_within_the_size_limit(api_client, tmp_path, width, height, stored_size):
+    """A customer's photo is stored as a JPEG of at most 1200 px per side."""
+    with override_settings(MEDIA_ROOT=str(tmp_path)):
+        response = api_client.post(
+            '/api/media/upload/',
+            {'file': _jpeg_photo(width, height), 'media_type': 'huella_image'},
+            format='multipart',
+        )
+
+        assert response.status_code == 201
+        stored = _read_image(PersonalizationMedia.objects.get(pk=response.data['media_id']).file.path)
+
+    # Bug it catches: a library release that rejects, distorts or recolours large photos.
+    assert stored.format == 'JPEG'
+    assert stored.size == stored_size
+    assert stored.getpixel((stored.width // 2, stored.height // 2)) == pytest.approx(TERRACOTTA, abs=6)
+
+
+@pytest.mark.django_db
+def test_customer_transparent_png_is_stored_on_white(api_client, tmp_path):
+    """Transparent areas of a customer's PNG become white and the drawing keeps its colour."""
+    with override_settings(MEDIA_ROOT=str(tmp_path)):
+        response = api_client.post(
+            '/api/media/upload/',
+            {'file': _half_transparent_png(2400, 1600), 'media_type': 'huella_image'},
+            format='multipart',
+        )
+
+        assert response.status_code == 201
+        stored = _read_image(PersonalizationMedia.objects.get(pk=response.data['media_id']).file.path)
+
+    # Bug it catches: transparency stored as black, or lost together with the drawing.
+    assert stored.format == 'JPEG'
+    assert stored.size == (1200, 800)
+    assert stored.getpixel((300, 400)) == pytest.approx(WHITE, abs=6)
+    assert stored.getpixel((900, 400)) == pytest.approx(TERRACOTTA, abs=6)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('build_upload', [_jpeg_photo, _half_transparent_png], ids=['jpeg', 'transparent-png'])
+def test_catalog_photo_is_stored_with_its_panel_thumbnail(admin_client, tmp_path, build_upload):
+    """A photo added from the panel is reduced to 1400 px and gets its 100 px thumbnail."""
+    peluch = PeluchFactory()
+
+    with override_settings(MEDIA_ROOT=str(tmp_path)):
+        response = admin_client.post(
+            f'/api/peluches/{peluch.slug}/gallery/',
+            {'image': build_upload(2800, 2100)},
+            format='multipart',
+        )
+
+        assert response.status_code == 201
+        attachment = Attachment.objects.get(pk=response.data['id'])
+        stored = _read_image(attachment.file.path)
+        thumbnail = _read_image(
+            get_thumbnailer(attachment.file).get_thumbnail({'crop': True, 'size': (100, 100)}).path,
+        )
+
+    # Bug it catches: catalog photos or panel thumbnails broken by a library upgrade.
+    assert stored.format == 'JPEG'
+    assert stored.size == (1400, 1050)
+    assert (attachment.image_width, attachment.image_height) == (1400, 1050)
+    assert stored.getpixel((1050, 525)) == pytest.approx(TERRACOTTA, abs=6)
+    assert thumbnail.size == (100, 100)
+    assert thumbnail.getpixel((75, 50)) == pytest.approx(TERRACOTTA, abs=6)
