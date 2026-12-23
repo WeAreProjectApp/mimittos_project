@@ -69,6 +69,29 @@ describe('PaymentPage', () => {
     })
   })
 
+  it('says what to check, and lets the buyer pay again, when Wompi refuses the Nequi number', async () => {
+    // Fails if the buyer is left with a technical error, or with the pay button off.
+    const user = userEvent.setup()
+    ;(paymentService.processNequi as jest.Mock).mockRejectedValueOnce({
+      response: {
+        status: 502,
+        data: {
+          detail: 'Error procesando el pago. Por favor intenta de nuevo.',
+          wompi_detail: "INPUT_VALIDATION_ERROR | {'payment_method': ['is invalid']}",
+        },
+      },
+    })
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    await user.click(await screen.findByRole('button', { name: /Nequi/i }))
+    await user.click(screen.getByRole('button', { name: /^Pagar/ }))
+
+    expect(
+      await screen.findByText('Wompi no aceptó el pago. Revisa tu número de celular Nequi, o intenta con otro método.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Pagar/ })).toBeEnabled()
+  })
+
   it('renders Wompi security text', async () => {
     render(<Suspense fallback={null}><PaymentPage /></Suspense>)
     expect(await screen.findByText(/Pago seguro · Wompi/i)).toBeInTheDocument()
