@@ -100,6 +100,47 @@ test.describe('Payment method submissions', () => {
     },
   );
 
+  // Bug caught: someone who mistypes their Nequi number reads a code in English and does not know what to fix.
+  test(
+    'should pay with Nequi after fixing the number that Wompi refused',
+    { tag: [...PAYMENT_NEQUI_SUBMIT, '@outcome:error'] },
+    async ({ page }) => {
+      await mockBaselinePaymentRoutes(page);
+      await page.route('**/api/payment/process/', (route) => {
+        const { phone_number: phone } = route.request().postDataJSON() as { phone_number: string };
+        return phone === '3009876543'
+          ? route.fulfill({
+              status: 200,
+              contentType: 'application/json',
+              body: JSON.stringify({ status: 'APPROVED', redirect_url: '', wompi_id: 'wompi-nequi-3' }),
+            })
+          : route.fulfill({
+              status: 502,
+              contentType: 'application/json',
+              body: JSON.stringify({
+                detail: 'Error procesando el pago. Por favor intenta de nuevo.',
+                wompi_detail: "INPUT_VALIDATION_ERROR | {'payment_method': ['is invalid']}",
+              }),
+            });
+      });
+
+      await page.goto(`/payment?order=${ORDER_NUMBER}&deposit=64000`);
+      await waitForPageLoad(page);
+      await page.getByRole('button', { name: /Nequi/ }).click();
+      await page.getByPlaceholder('3001234567').fill('300987');
+      await page.getByRole('button', { name: /Pagar/ }).click();
+      await expect(
+        page.getByText('Wompi no aceptó el pago. Revisa tu número de celular Nequi, o intenta con otro método.'),
+      ).toBeVisible();
+
+      await page.getByPlaceholder('3001234567').fill('3009876543');
+      await page.getByRole('button', { name: /Pagar/ }).click();
+
+      await page.waitForURL(/\/order-confirmed\?order=/);
+      await expect(page).toHaveURL(new RegExp(`order=${ORDER_NUMBER}&confirmed=1`));
+    },
+  );
+
   test(
     'should submit Nequi payment with phone and reach order-confirmed',
     { tag: [...PAYMENT_NEQUI_SUBMIT] },
