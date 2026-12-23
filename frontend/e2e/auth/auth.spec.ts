@@ -75,7 +75,7 @@ test.describe('Authentication', () => {
     await page.locator('button[type="submit"]').click();
 
     await expect(
-      page.getByText('No pudimos comprobar el captcha. Complétalo otra vez e intenta de nuevo. Si no aparece, recarga la página.')
+      page.getByText('No pudimos comprobar el captcha. Complétalo e intenta de nuevo. Si no aparece, recarga la página.')
     ).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText('Correo o contraseña incorrectos')).toHaveCount(0);
   });
@@ -149,7 +149,7 @@ test.describe('Authentication', () => {
     await page.getByRole('button', { name: /Crear mi cuenta/i }).click();
 
     await expect(
-      page.getByText('No pudimos comprobar el captcha. Complétalo otra vez e intenta de nuevo. Si no aparece, recarga la página.')
+      page.getByText('No pudimos comprobar el captcha. Complétalo e intenta de nuevo. Si no aparece, recarga la página.')
     ).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText('Error al crear la cuenta')).toHaveCount(0);
   });

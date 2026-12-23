@@ -51,7 +51,7 @@ export default function SignInPage() {
       const data = err.response?.data
       if (data?.captcha_token) {
         // The server stopped at the captcha, so it never checked the password.
-        setError('No pudimos comprobar el captcha. Complétalo otra vez e intenta de nuevo. Si no aparece, recarga la página.')
+        setError('No pudimos comprobar el captcha. Complétalo e intenta de nuevo. Si no aparece, recarga la página.')
         if (!siteKey) loadSiteKey()
       } else {
         setError(data?.error || 'Correo o contraseña incorrectos')
