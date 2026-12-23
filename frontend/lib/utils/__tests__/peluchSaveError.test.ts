@@ -4,12 +4,30 @@ import { peluchSaveErrorMessage } from '../peluchSaveError'
 
 const refused = (data: unknown) => ({ response: { status: 400, data } })
 
+const writtenByOurServer: { name: string; data: unknown; expected: string }[] = [
+  {
+    name: 'there are 4 featured ones already',
+    data: { detail: 'Solo se pueden tener máximo 4 peluches destacados.' },
+    expected: 'Solo se pueden tener máximo 4 peluches destacados.',
+  },
+  {
+    name: 'one of its sizes was deleted',
+    data: { size_prices_data: ['Una talla ya no existe. Actualiza el formulario antes de guardar.'] },
+    expected: 'Una talla ya no existe. Actualiza el formulario antes de guardar.',
+  },
+]
+
 describe('peluchSaveErrorMessage', () => {
   it('asks for another slug when a plush already has it', () => {
     // Fails if the shop reads the English message of the server.
     const error = refused({ slug: ['peluch with this slug already exists.'] })
 
     expect(peluchSaveErrorMessage(error)).toBe('Ya hay otro peluche con ese slug. Cámbialo en «Slug (URL)» y guarda de nuevo.')
+  })
+
+  it.each(writtenByOurServer)('keeps the reason of our server when $name', ({ data, expected }) => {
+    // Fails if a rule that the shop can follow turns into a list of fields.
+    expect(peluchSaveErrorMessage(refused(data))).toBe(expected)
   })
 
   it('names each refused field as the form does, once', () => {
@@ -22,6 +40,11 @@ describe('peluchSaveErrorMessage', () => {
     })
 
     expect(peluchSaveErrorMessage(error)).toBe('No se pudo guardar. Revisa «Slug (URL)», «Tallas y precios», «Personalizaciones».')
+  })
+
+  it('does not show the inner name of a field that the form does not have', () => {
+    // Fails if the shop reads a word like "gallery_id".
+    expect(peluchSaveErrorMessage(refused({ gallery_id: ['Invalid pk.'] }))).toBe('No se pudo guardar el peluche. Intenta de nuevo.')
   })
 
   it('says how to keep the text when the session has ended', () => {

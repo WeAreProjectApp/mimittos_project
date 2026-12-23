@@ -57,6 +57,7 @@ import { peluchAdminService } from '@/lib/services/peluchAdminService'
 import { uploadColorImageWithRetry } from '@/lib/services/colorImageUpload'
 import { globalPresetService } from '@/lib/services/globalPresetService'
 import { confirmDangerousDelete } from '@/lib/utils/confirmDelete'
+import { NAME_IN_THE_FORM } from '@/lib/utils/peluchSaveError'
 import { PeluchForm } from '../PeluchForm'
 import type { PeluchDetail } from '@/lib/types'
 
@@ -219,6 +220,16 @@ describe('PeluchForm', () => {
     ).toBeInTheDocument()
     expect(screen.getByDisplayValue('Osito Coral')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeEnabled()
+  })
+
+  it('shows every name that a save error can mention', async () => {
+    // Fails if an error sends the shop to look for something that the form calls in another way.
+    const { container } = render(<PeluchForm />)
+    await screen.findByRole('button', { name: 'Crear peluche' })
+
+    const missing = Object.values(NAME_IN_THE_FORM).filter((name) => !container.textContent?.includes(name))
+
+    expect(missing).toEqual([])
   })
 
   it('shows JSON error when description textarea contains invalid JSON', async () => {
