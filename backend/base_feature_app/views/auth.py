@@ -28,6 +28,22 @@ logger = logging.getLogger(__name__)
 CODE_LIMIT_ERROR = {
     'error': 'Has alcanzado el límite de intentos o envíos. Inténtalo de nuevo más tarde.',
 }
+CODE_WAIT_ERROR = {
+    'error': 'Acabas de pedir un código. Espera un minuto antes de pedir otro.',
+}
+REGISTRATION_EMAIL_ERROR = {
+    'error': (
+        'No pudimos confirmar el envío del código. Tu cuenta sigue pendiente de verificación. '
+        'Espera al menos un minuto antes de volver a intentarlo.'
+    ),
+}
+
+
+def _refuse_code(user, purpose):
+    """Say why no other code is sent: the pause between two of them, or the hourly limit."""
+    budget = PasswordCodeAttemptBudget.objects.get(user=user, purpose=purpose)
+    error = CODE_LIMIT_ERROR if budget.is_exhausted() else CODE_WAIT_ERROR
+    return Response(error, status=status.HTTP_429_TOO_MANY_REQUESTS)
 
 
 @api_view(['POST'])
@@ -64,8 +80,9 @@ def sign_up(request):
                 existing, purpose=PasswordCode.Purpose.REGISTRATION,
             )
             if password_code is None:
-                return Response(CODE_LIMIT_ERROR, status=status.HTTP_429_TOO_MANY_REQUESTS)
-            send_verification_code(email, password_code.code)
+                return _refuse_code(existing, PasswordCode.Purpose.REGISTRATION)
+            if not send_verification_code(email, password_code.code):
+                return Response(REGISTRATION_EMAIL_ERROR, status=status.HTTP_503_SERVICE_UNAVAILABLE)
             return Response(
                 {'detail': 'Ya existe una cuenta pendiente de verificación. Te reenviamos el código a tu correo.', 'email': email},
                 status=status.HTTP_200_OK
@@ -88,8 +105,9 @@ def sign_up(request):
         user, purpose=PasswordCode.Purpose.REGISTRATION,
     )
     if password_code is None:
-        return Response(CODE_LIMIT_ERROR, status=status.HTTP_429_TOO_MANY_REQUESTS)
-    send_verification_code(email, password_code.code)
+        return _refuse_code(user, PasswordCode.Purpose.REGISTRATION)
+    if not send_verification_code(email, password_code.code):
+        return Response(REGISTRATION_EMAIL_ERROR, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
     return Response(
         {'detail': 'Cuenta creada. Te enviamos un código de verificación a tu correo.', 'email': email},
@@ -184,8 +202,9 @@ def resend_verification(request):
         user, purpose=PasswordCode.Purpose.REGISTRATION,
     )
     if password_code is None:
-        return Response(CODE_LIMIT_ERROR, status=status.HTTP_429_TOO_MANY_REQUESTS)
-    send_verification_code(email, password_code.code)
+        return _refuse_code(user, PasswordCode.Purpose.REGISTRATION)
+    if not send_verification_code(email, password_code.code):
+        return Response(REGISTRATION_EMAIL_ERROR, status=status.HTTP_503_SERVICE_UNAVAILABLE)
 
     return Response(
         {'detail': 'Código reenviado a tu correo.'},
@@ -263,12 +282,12 @@ def send_passcode(request):
 
     password_code = PasswordCode.generate_code(user)
     if password_code is None:
-        return Response(CODE_LIMIT_ERROR, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        return _refuse_code(user, PasswordCode.Purpose.PASSWORD_RESET)
     success = send_password_reset_code(user, password_code.code)
 
     if not success:
         return Response(
-            {'error': 'Error al enviar el correo. Inténtalo de nuevo.'},
+            {'error': 'No pudimos confirmar el envío del código. Espera al menos un minuto antes de volver a intentarlo.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
