@@ -13,6 +13,7 @@ Tasks:
 - send_payments_unavailable_alert: Email a la tienda si quizá no se puede pagar
 - check_unattended_orders: Alerta pedidos sin atender >24h
 - cleanup_unused_media_files: Limpia archivos de personalización sin usar >48h
+- confirm_pending_payments: Cada hora confirma los pedidos que Wompi ya aprobó
 - reconcile_pending_payments: Cada día concilia con Wompi los pedidos sin pagar
 """
 
@@ -319,6 +320,39 @@ def cleanup_unused_media_files():
         )
     if deleted:
         order_logger.info('Cleaned up %d unused personalization media file(s).', deleted)
+
+
+HOURLY_PAYMENTS_LIMIT = 30
+
+
+@db_periodic_task(crontab(minute='20'))
+def confirm_pending_payments():
+    """
+    Hourly: confirm the orders whose charge Wompi has already approved.
+
+    Whoever pays and closes the page never reaches /api/payment/check, and the
+    shop only hears from Wompi if its events address is set there. Nothing is
+    cancelled here: a buyer whose charge was declined can still try again until
+    the daily run.
+    """
+    from base_feature_app.models import Order, WompiTransaction
+    from base_feature_app.services.wompi_service import WompiService
+
+    txs = WompiTransaction.objects.filter(
+        order__status=Order.Status.PENDING_PAYMENT,
+    ).order_by('-created_at')[:HOURLY_PAYMENTS_LIMIT]
+
+    confirmed = 0
+    unanswered = 0
+    for tx in txs:
+        unanswered += int(not WompiService.refresh_attempts(tx))
+        confirmed += Order.objects.filter(pk=tx.order_id, status=Order.Status.PAYMENT_CONFIRMED).count()
+        if unanswered == 3:
+            # Wompi is down. Each question waits 10 seconds, and other tasks need this worker.
+            break
+
+    if confirmed or unanswered:
+        order_logger.info('confirm_pending_payments: confirmed=%s unanswered=%s', confirmed, unanswered)
 
 
 @db_periodic_task(crontab(hour='5', minute='0'))
