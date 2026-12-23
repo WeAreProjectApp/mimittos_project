@@ -9,6 +9,7 @@ Tasks:
 - send_order_confirmation_email: Email al cliente al confirmar pago
 - send_production_started_email: Email al cliente al iniciar producción
 - send_order_shipped_email: Email al cliente al despachar
+- send_tracking_number_email: Email al cliente con la guía cargada o corregida después de despachar
 - send_new_order_admin_alert: Email a Jimmy con nuevo pedido
 - check_unattended_orders: Alerta pedidos sin atender >24h
 - cleanup_unused_media_files: Limpia archivos de personalización sin usar >48h
@@ -277,6 +278,24 @@ def send_order_shipped_email(order_id: int, previous_email_at: datetime | None =
         previous_email_at=previous_email_at, notify=NotificationService.notify_order_shipped,
         label='shipped',
     )
+
+
+@db_task()
+def send_tracking_number_email(order_id: int, saved_at: datetime):
+    """Send the tracking number that the shop saved, or corrected, after shipping the order.
+
+    Any email that left after the number was saved already carries it, so it is not repeated.
+    """
+    from base_feature_app.models import Order
+    from base_feature_app.services.notification_service import NotificationService
+    order = Order.objects.filter(id=order_id, status=Order.Status.SHIPPED).first()
+    if order is None:
+        order_logger.info('Order %s is no longer on its way: its tracking email was dropped.', order_id)
+        return
+    if order.last_automated_email_at and order.last_automated_email_at > saved_at:
+        order_logger.info('Order %s: another email already carried its tracking number.', order_id)
+        return
+    NotificationService.notify_order_shipped(order, number_added=True)
 
 
 @db_task()

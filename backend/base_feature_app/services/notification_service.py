@@ -141,10 +141,19 @@ class NotificationService:
         return NotificationService._send(order.customer_email, subject, body, order, html_message=html)
 
     @staticmethod
-    def notify_order_shipped(order: Order) -> bool:
-        if not _can_send_automated_email(order):
+    def notify_order_shipped(order: Order, *, number_added: bool = False) -> bool:
+        """Tell the customer that the order is on its way.
+
+        With `number_added`, the shop saved the tracking number after shipping it. That email does
+        not wait for the next day: the one before it promised the number.
+        """
+        if not number_added and not _can_send_automated_email(order):
             return False
-        subject = f'Tu peluche {order.order_number} está en camino 🚚'
+        heading = 'Esta es la guía de tu peluche' if number_added else 'Tu peluche está en camino'
+        subject = (
+            f'La guía de tu peluche {order.order_number} 🚚' if number_added
+            else f'Tu peluche {order.order_number} está en camino 🚚'
+        )
         tracking_url = OrderAccessService.tracking_url(order)
         tracking_info = (
             f'Guía: {order.tracking_number} — {order.shipping_carrier}'
@@ -166,7 +175,7 @@ class NotificationService:
             details.insert(1, {'label': 'Guía', 'value': order.tracking_number})
             details.insert(2, {'label': 'Transportadora', 'value': order.shipping_carrier or '—'})
         html = render_email_html(
-            heading='Tu peluche está en camino',
+            heading=heading,
             paragraphs=[
                 f'Hola {order.customer_name}, tu pedido {order.order_number} ya fue despachado.',
                 (
@@ -313,6 +322,12 @@ class NotificationService:
         task_fn = task_map.get(new_status)
         if task_fn:
             task_fn(order.id)
+
+    @staticmethod
+    def notify_tracking_saved(order: Order) -> None:
+        """Queue the email with the tracking number of an order that had already shipped."""
+        from base_feature_project import tasks
+        tasks.send_tracking_number_email(order.id, order.updated_at)
 
     @staticmethod
     def _send(to_email: str, subject: str, body: str, order: Order, html_message: str = None) -> bool:

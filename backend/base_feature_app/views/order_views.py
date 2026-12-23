@@ -1,4 +1,7 @@
+from functools import partial
+
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Prefetch
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -175,8 +178,12 @@ def update_order_tracking(request, order_number: str):
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+    previous = (order.tracking_number, order.shipping_carrier)
     order.tracking_number = serializer.validated_data['tracking_number']
     order.shipping_carrier = serializer.validated_data.get('shipping_carrier', order.shipping_carrier)
     order.save(update_fields=['tracking_number', 'shipping_carrier', 'updated_at'])
+    # Before shipping there is nothing to say: the shipping email will carry the number.
+    if order.status == Order.Status.SHIPPED and (order.tracking_number, order.shipping_carrier) != previous:
+        transaction.on_commit(partial(NotificationService.notify_tracking_saved, order), robust=True)
 
     return Response(OrderDetailSerializer(order, context={'request': request}).data)
