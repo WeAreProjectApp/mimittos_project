@@ -1,12 +1,13 @@
 """Test order service behavior."""
 
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from django.db import IntegrityError, connection
 from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 from django_attachments.models import Library
+from freezegun import freeze_time
 
 from base_feature_app.models import (
     Category,
@@ -425,6 +426,18 @@ def test_create_order_uses_the_price_current_after_serializer_validation(peluch_
 
 
 @pytest.mark.django_db
+@freeze_time('2026-12-23')
+@patch('base_feature_app.services.order_service.uuid.uuid4', return_value=Mock(hex='abcdef0123456789'))
+def test_create_order_goes_on_when_its_number_is_taken(_same_characters, base_order_data, existing_order):
+    """Falla si alguien pierde su compra porque otro pedido del día sacó el mismo número."""
+    Order.objects.filter(pk=existing_order.pk).update(order_number='MMT-20261223-ABCD')
+
+    order = OrderService.create_order(base_order_data)
+
+    assert order.order_number == 'MMT-20261223-ABCDE'
+
+
+@pytest.mark.django_db
 def test_create_order_reads_prices_once_per_hundred_items(peluch_with_price, size, color):
     """Falla si crear un carrito vuelve a consultar el precio de cada artículo."""
     one_order, one_selects = _service_select_count(peluch_with_price, size, color, 1)
@@ -435,7 +448,8 @@ def test_create_order_reads_prices_once_per_hundred_items(peluch_with_price, siz
     assert [order.items.count() for order in (one_order, fifty_order, hundred_one_order, two_hundred_one_order)] == [
         1, 50, 101, 201,
     ]
-    assert [one_selects, fifty_selects, hundred_one_selects, two_hundred_one_selects] == [2, 2, 3, 4]
+    # Besides the prices, 1 for the items of the order and 1 to check that its number is free.
+    assert [one_selects, fifty_selects, hundred_one_selects, two_hundred_one_selects] == [3, 3, 4, 5]
 
 
 @pytest.mark.django_db(transaction=True)
