@@ -114,3 +114,22 @@ def test_catalog_photo_is_stored_with_its_panel_thumbnail(admin_client, tmp_path
     assert stored.getpixel((1050, 525)) == pytest.approx(TERRACOTTA, abs=6)
     assert thumbnail.size == (100, 100)
     assert thumbnail.getpixel((75, 50)) == pytest.approx(TERRACOTTA, abs=6)
+
+
+@pytest.mark.django_db
+def test_admin_transparent_png_keeps_transparency_in_its_thumbnail(tmp_path):
+    """A PNG attached from the Django admin is kept as it is, so its thumbnail stays transparent."""
+    with override_settings(MEDIA_ROOT=str(tmp_path)):
+        attachment = Attachment.objects.create(
+            library=PeluchFactory().gallery, file=_half_transparent_png(2400, 1600),
+        )
+        thumbnail = _read_image(
+            get_thumbnailer(attachment.file).get_thumbnail({'crop': True, 'size': (100, 100)}).path,
+        )
+
+    # Bug it catches: transparent drawings that end up with a black or broken thumbnail.
+    assert (attachment.image_width, attachment.image_height) == (2400, 1600)
+    assert thumbnail.format == 'PNG'
+    assert thumbnail.size == (100, 100)
+    assert thumbnail.getpixel((25, 50))[3] == 0
+    assert thumbnail.getpixel((75, 50)) == pytest.approx((*TERRACOTTA, 255), abs=3)
