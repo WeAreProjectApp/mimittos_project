@@ -338,7 +338,7 @@ function TrackingContent() {
             <p style={{ fontSize: 14, color: 'var(--gray-warm)', lineHeight: 1.6, marginBottom: 14 }}>
               Escríbenos directamente por WhatsApp y te respondemos en minutos.
             </p>
-            <a href="https://wa.me/573000000000" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', borderRadius: 999, fontWeight: 700, fontSize: 14, background: '#25D366', color: '#fff' }}>
+            <a href="https://wa.me/573244790777" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', borderRadius: 999, fontWeight: 700, fontSize: 14, background: '#25D366', color: '#fff' }}>
               Escribir por WhatsApp
             </a>
           </div>
