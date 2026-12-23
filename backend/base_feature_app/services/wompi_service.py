@@ -401,6 +401,9 @@ class WompiService:
             )
         except requests.RequestException as exc:
             logger.error('Wompi network error ref=%s: %s', reference, exc, exc_info=True)
+            if isinstance(exc, requests.ConnectTimeout):
+                # The connection was never opened, so Wompi has not heard of this charge.
+                WompiService._close_attempt(opened, WompiTransaction.Status.DECLINED)
             raise
 
         if resp.status_code >= 400:

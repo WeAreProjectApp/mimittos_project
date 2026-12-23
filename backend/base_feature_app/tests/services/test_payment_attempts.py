@@ -157,6 +157,17 @@ def test_a_charge_that_never_reached_wompi_blocks_only_for_half_an_hour(payment,
     assert wompi.references() == [f'{_REFERENCE}-2']
 
 
+def test_a_connection_that_never_opened_does_not_hold_the_order(payment, wompi):
+    """Catches: a buyer who waits half an hour for a charge that never left the shop."""
+    wompi.next_answer = requests.ConnectTimeout('nobody there')
+    with pytest.raises(requests.ConnectTimeout):
+        pay(payment)
+
+    pay(payment)
+
+    assert wompi.references() == [f'{_REFERENCE}-2']
+
+
 def test_a_charge_given_up_for_lost_counts_again_if_it_turns_up(payment, wompi):
     """Catches: money that comes in from a charge that the shop had stopped asking about."""
     with freeze_time('2026-12-23 15:00:00') as clock:
