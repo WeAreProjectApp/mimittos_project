@@ -58,6 +58,7 @@ export default function PedidosAdminPage() {
   const [loading, setLoading] = useState(true)
   const [statusUpdating, setStatusUpdating] = useState<string | null>(null)
   const [trackingInputs, setTrackingInputs] = useState<Record<string, string>>({})
+  const [carrierInputs, setCarrierInputs] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
 
   const [detailOrderNumber, setDetailOrderNumber] = useState<string | null>(null)
@@ -143,9 +144,12 @@ export default function PedidosAdminPage() {
   async function handleTrackingUpdate(orderNumber: string) {
     const trackingNum = trackingInputs[orderNumber]?.trim()
     if (!trackingNum) return
+    // Without a carrier here, the server keeps the one the order already has.
+    const carrier = carrierInputs[orderNumber]?.trim() || undefined
     try {
-      await orderService.updateTracking(orderNumber, trackingNum)
+      await orderService.updateTracking(orderNumber, trackingNum, carrier)
       setTrackingInputs((prev) => ({ ...prev, [orderNumber]: '' }))
+      setCarrierInputs((prev) => ({ ...prev, [orderNumber]: '' }))
     } catch {
       alert('No se pudo actualizar la guía.')
     }
@@ -243,13 +247,22 @@ export default function PedidosAdminPage() {
                     </select>
                   </td>
                   <td style={tdStyle} onClick={(e) => e.stopPropagation()}>
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <input
-                        value={trackingInputs[o.order_number] ?? ''}
-                        onChange={(e) => setTrackingInputs((prev) => ({ ...prev, [o.order_number]: e.target.value }))}
-                        placeholder="Guía..."
-                        style={{ width: 90, background: 'var(--cream-warm)', border: '1px solid rgba(27,42,74,.08)', borderRadius: 8, padding: '6px 8px', fontSize: 12, fontFamily: 'inherit' }}
-                      />
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end' }}>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <input
+                          value={carrierInputs[o.order_number] ?? ''}
+                          onChange={(e) => setCarrierInputs((prev) => ({ ...prev, [o.order_number]: e.target.value }))}
+                          placeholder="Transportadora..."
+                          maxLength={100}
+                          style={shippingInputStyle}
+                        />
+                        <input
+                          value={trackingInputs[o.order_number] ?? ''}
+                          onChange={(e) => setTrackingInputs((prev) => ({ ...prev, [o.order_number]: e.target.value }))}
+                          placeholder="Guía..."
+                          style={shippingInputStyle}
+                        />
+                      </div>
                       <button onClick={() => handleTrackingUpdate(o.order_number)} style={{ padding: '6px 10px', background: 'var(--coral)', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: 'inherit' }}>✓</button>
                     </div>
                   </td>
@@ -446,6 +459,7 @@ function Field({ label, value }: { label: string; value: string }) {
 const sectionTitle: React.CSSProperties = { fontFamily: "'Quicksand', sans-serif", fontWeight: 700, fontSize: 14, color: 'var(--navy)', marginBottom: 10, textTransform: 'uppercase', letterSpacing: '.06em' }
 const thStyle: React.CSSProperties = { padding: '12px 14px', textAlign: 'left', fontWeight: 700, color: 'var(--navy)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '.06em', whiteSpace: 'nowrap' }
 const tdStyle: React.CSSProperties = { padding: '10px 14px' }
+const shippingInputStyle: React.CSSProperties = { width: 120, background: 'var(--cream-warm)', border: '1px solid rgba(27,42,74,.08)', borderRadius: 8, padding: '6px 8px', fontSize: 12, fontFamily: 'inherit' }
 function filterBtn(active: boolean): React.CSSProperties {
   return { minHeight: 44, padding: '8px 14px', borderRadius: 999, fontSize: 12, fontWeight: 600, border: `1.5px solid ${active ? 'var(--coral)' : 'rgba(27,42,74,.08)'}`, background: active ? 'var(--coral)' : '#fff', color: active ? '#fff' : 'var(--navy)', cursor: 'pointer', fontFamily: 'inherit' }
 }
