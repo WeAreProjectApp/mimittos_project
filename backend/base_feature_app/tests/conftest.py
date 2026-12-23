@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 import pytest
 from rest_framework.test import APIClient
 
@@ -13,11 +15,20 @@ from base_feature_app.tests.factories import (
     PeluchSizePriceFactory,
     UserFactory,
 )
+from base_feature_app.tests.fake_wompi import WOMPI_GET, WOMPI_POST, FakeWompi
 
 
 @pytest.fixture
 def api_client():
     return APIClient()
+
+
+@pytest.fixture
+def wompi():
+    """Stand in for Wompi during the whole test: nothing leaves this computer, and no wait is real."""
+    fake = FakeWompi()
+    with patch(WOMPI_POST, side_effect=fake.post), patch(WOMPI_GET, side_effect=fake.get), patch('time.sleep'):
+        yield fake
 
 
 @pytest.fixture
