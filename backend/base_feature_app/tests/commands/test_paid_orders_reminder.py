@@ -81,6 +81,7 @@ def test_order_put_back_by_mistake_counts_from_its_payment(db, mailoutbox):
     """Going back to "Pago confirmado" today does not make a three-day-old payment look new."""
     order = _paid_order(75)
     with freeze_time(NOW - timedelta(hours=2)):
+        order.save(update_fields=['status', 'updated_at'])  # as the panel does with every change of status
         OrderStatusHistory.objects.create(
             order=order,
             previous_status=Order.Status.IN_PRODUCTION,
@@ -117,6 +118,17 @@ def test_customer_name_is_shown_as_plain_text(db, mailoutbox):
 
     # Bug it catches: a buyer who can change what the shop sees in its own email.
     assert '&lt;b&gt;Ana&lt;/b&gt;' in mailoutbox[0].alternatives[0][0]
+
+
+@override_settings(ADMIN_EMAIL=SHOP)
+def test_each_order_takes_one_row(db, mailoutbox):
+    """A name or a city written on two lines still takes a single row of the list."""
+    _paid_order(30, order_number='MMT-20261222-0004', customer_name='Ana\nGarcía', city='Bogotá\r\nD.C.')
+
+    _run_daily_reminder()
+
+    # Bug it catches: a list with more rows than orders.
+    assert '- MMT-20261222-0004 · Ana García · Bogotá D.C. · pagado hace 1 día\n' in mailoutbox[0].body
 
 
 @override_settings(ADMIN_EMAIL='')

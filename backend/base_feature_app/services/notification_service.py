@@ -228,9 +228,11 @@ class NotificationService:
         details = []
         for order in orders[:NotificationService.PAID_ORDERS_LISTED]:
             days = (now - order.paid_at).days
+            # Both are typed by the buyer and can hold line breaks; each order takes one row.
+            buyer = ' '.join(f'{order.customer_name} · {order.city}'.split())
             details.append({
                 'label': order.order_number,
-                'value': f'{order.customer_name} · {order.city} · pagado hace {days} {"día" if days == 1 else "días"}',
+                'value': f'{buyer} · pagado hace {days} {"día" if days == 1 else "días"}',
             })
         paragraphs = ['Están pagados hace más de 24 horas y siguen en «Pago confirmado».']
         if total > len(details):
