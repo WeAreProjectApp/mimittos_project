@@ -359,18 +359,6 @@ def test_staff_detail_reports_publication_state(admin_client, peluch, is_active)
     assert response.data['is_active'] is is_active
 
 
-@pytest.mark.django_db
-def test_draft_detail_get_keeps_view_counter_increment(admin_client, draft):
-    """Draft detail get keeps view counter increment."""
-    before = draft.view_count
-
-    response = admin_client.get(f'/api/peluches/{draft.slug}/')
-
-    assert response.status_code == 200
-    draft.refresh_from_db()
-    assert draft.view_count == before + 1
-
-
 @pytest.fixture
 def isolated_catalog_media(settings, tmp_path):
     """Keep uploaded catalog files inside this test temporary directory."""

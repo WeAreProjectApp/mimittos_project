@@ -282,7 +282,6 @@ describe('PeluchForm', () => {
   })
 
   it.each([
-    ['404', { response: { status: 404 } }],
     ['500', { response: { status: 500 } }],
     ['network failure', new Error('Network Error')],
   ])('reports an unconfirmed photo deletion after %s', async (_name, error) => {
@@ -295,6 +294,33 @@ describe('PeluchForm', () => {
     expect(await screen.findByText(photoDeletionError)).toBeVisible()
     expect(screen.getAllByTestId('peluch-color-photo')).toHaveLength(2)
     expect(screen.getAllByTestId('peluch-color-photo')[0].querySelector('img')).toHaveAttribute('src', '/saved.jpg')
+  })
+
+  it('keeps a color with the photo whose deletion was not confirmed', async () => {
+    jest.spyOn(window, 'confirm').mockReturnValue(true)
+    ;(peluchAdminService.deleteColorImage as jest.Mock)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce({ response: { status: 500 } })
+    render(<PeluchForm existing={existingWithPhotos} />)
+    await screen.findAllByTestId('peluch-color-photo')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Coral' }))
+
+    expect(await screen.findByText(photoDeletionError)).toBeVisible()
+    expect(screen.getByTestId('peluch-color-photo').querySelector('img')).toHaveAttribute('src', '/other.jpg')
+    expect(screen.getByTestId('peluch-color-photo-add-coral')).toBeVisible()
+  })
+
+  it('takes a color away once its photos are deleted', async () => {
+    jest.spyOn(window, 'confirm').mockReturnValue(true)
+    ;(peluchAdminService.deleteColorImage as jest.Mock).mockResolvedValue(undefined)
+    render(<PeluchForm existing={existingWithPhotos} />)
+    await screen.findAllByTestId('peluch-color-photo')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Coral' }))
+
+    await waitFor(() => expect(screen.queryByTestId('peluch-color-photo-add-coral')).not.toBeInTheDocument())
+    expect(peluchAdminService.deleteColorImage).toHaveBeenCalledTimes(2)
   })
 
   it('recovers a failed photo deletion on the next confirmed attempt', async () => {

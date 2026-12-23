@@ -1335,7 +1335,7 @@
         "staff"
       ],
       "priority": "P2",
-      "description": "En /backoffice/peluches/[slug], staff elimina una foto de color persistida mediante DELETE /api/peluches/{slug}/color-image/{colorSlug}/{photoId}/. Sólo una respuesta 204 quita la foto seleccionada; 404, 500 o fallo de red conservan todas las fotos persistidas y muestran «No pudimos confirmar la eliminación de la imagen. Intenta de nuevo.»",
+      "description": "En /backoffice/peluches/[slug], staff elimina una foto de color persistida mediante DELETE /api/peluches/{slug}/color-image/{colorSlug}/{photoId}/. Una respuesta 204, o 404 porque esa foto ya no está, quita la foto seleccionada; 500 o fallo de red conservan todas las fotos persistidas y muestran «No pudimos confirmar la eliminación de la imagen. Intenta de nuevo.» Quitar un color espera el borrado de sus fotos: si una no se confirma, el color sigue elegido con ella.",
       "expectedSpecs": 4,
       "outcomes": [
         "success",

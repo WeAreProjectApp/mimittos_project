@@ -71,6 +71,8 @@ function tryParseJson<T>(raw: string): T | null {
   try { return JSON.parse(raw) as T } catch { return null }
 }
 
+const PHOTO_NOT_DELETED = 'No pudimos confirmar la eliminación de la imagen. Intenta de nuevo.'
+
 export function PeluchForm({ existing }: Props) {
   const router = useRouter()
   const colorFileInputRef = useRef<HTMLInputElement>(null)
@@ -299,7 +301,7 @@ export function PeluchForm({ existing }: Props) {
     try {
       await removeImage(colorSlug, item.key)
     } catch {
-      setError('No pudimos confirmar la eliminación de la imagen. Intenta de nuevo.')
+      setError(PHOTO_NOT_DELETED)
     }
   }
 
@@ -333,26 +335,27 @@ export function PeluchForm({ existing }: Props) {
     finally { setSavingSize(false) }
   }
 
-  function toggleColor(colorId: number) {
+  async function toggleColor(colorId: number) {
     const color = allColors.find((c) => c.id === colorId)
     if (!color) return
-    const isSelected = selectedColors.includes(colorId)
-    if (isSelected) {
-      const images = colorGallery[color.slug] ?? []
-      if (images.length > 0 && existing) {
-        if (!window.confirm(`¿Quitar "${color.name}"? Se eliminarán sus ${images.length} foto(s).`)) return
-        images.forEach((img) => {
-          if (img.id !== null) {
-            peluchAdminService.deleteColorImage(existing.slug, color.slug, img.id).catch(() => {})
-          }
-        })
-      }
-      setSelectedColors((prev) => prev.filter((c) => c !== colorId))
-      setColorGallery((prev) => { const n = { ...prev }; delete n[color.slug]; return n })
-    } else {
+    if (!selectedColors.includes(colorId)) {
       setSelectedColors((prev) => [...prev, colorId])
       setColorGallery((prev) => ({ ...prev, [color.slug]: prev[color.slug] ?? [] }))
+      return
     }
+    const images = colorGallery[color.slug] ?? []
+    if (images.length > 0) {
+      if (!window.confirm(`¿Quitar "${color.name}"? Se eliminarán sus ${images.length} foto(s).`)) return
+      setError('')
+      const removals = await Promise.allSettled(images.map((img) => removeImage(color.slug, img.key)))
+      if (removals.some((removal) => removal.status === 'rejected')) {
+        // The color stays with the photos that are still on the server, which the shop could show.
+        setError(PHOTO_NOT_DELETED)
+        return
+      }
+    }
+    setSelectedColors((prev) => prev.filter((c) => c !== colorId))
+    setColorGallery((prev) => { const n = { ...prev }; delete n[color.slug]; return n })
   }
 
   function updateSizePrice(

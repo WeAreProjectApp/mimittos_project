@@ -368,7 +368,7 @@ const PHOTO_DELETE_ERROR = 'No pudimos confirmar la eliminación de la imagen. I
 test.describe('Backoffice — confirmed color photo removal', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  for (const deleteResult of [404, 500, 'network'] as const) {
+  for (const deleteResult of [500, 'network'] as const) {
     // Bug caught: a rejected DELETE hides a persisted photo instead of preserving it for retry.
     test(`keeps the persisted photo when DELETE fails with ${deleteResult}`,
       { tag: ['@flow:backoffice-peluch-color-photo-delete', '@module:backoffice', '@priority:P2', '@outcome:failure'] },
@@ -387,20 +387,22 @@ test.describe('Backoffice — confirmed color photo removal', () => {
     );
   }
 
-  // Bug caught: a bodyless 204 fails removal or clears sibling photos with the selected one.
-  test('removes only the selected persisted photo after a bodyless DELETE 204',
-    { tag: ['@flow:backoffice-peluch-color-photo-delete', '@module:backoffice', '@priority:P2', '@outcome:success'] },
-    async ({ page }) => {
-      const captured = await setupForm(page, { reopenDraft: true, persistedPhotos: true, deleteResult: 204 });
-      const photos = page.getByTestId('peluch-color-photo');
-      await expect(photos).toHaveCount(2);
-      await expect(persistedPhoto(page, '/media/r3-color-1.png').locator('img')).toHaveAttribute('src', '/media/r3-color-1.png');
-      await persistedPhoto(page, '/media/r3-color-1.png').getByTestId('peluch-color-photo-remove').click();
+  for (const deleteResult of [204, 404] as const) {
+    // Bug caught: a bodyless 204, or a photo already deleted, fails removal or clears sibling photos with the selected one.
+    test(`removes only the selected persisted photo after a bodyless DELETE ${deleteResult}`,
+      { tag: ['@flow:backoffice-peluch-color-photo-delete', '@module:backoffice', '@priority:P2', '@outcome:success'] },
+      async ({ page }) => {
+        const captured = await setupForm(page, { reopenDraft: true, persistedPhotos: true, deleteResult });
+        const photos = page.getByTestId('peluch-color-photo');
+        await expect(photos).toHaveCount(2);
+        await expect(persistedPhoto(page, '/media/r3-color-1.png').locator('img')).toHaveAttribute('src', '/media/r3-color-1.png');
+        await persistedPhoto(page, '/media/r3-color-1.png').getByTestId('peluch-color-photo-remove').click();
 
-      await expect(photos).toHaveCount(1);
-      await expect(photos.locator('img')).toHaveAttribute('src', '/media/r3-color-2.png');
-      await expect(page.getByText(PHOTO_DELETE_ERROR, { exact: true })).toHaveCount(0);
-      expect(captured.deleted).toEqual([`/api/peluches/${DRAFT_SLUG}/color-image/rojo/501/`]);
-    },
-  );
+        await expect(photos).toHaveCount(1);
+        await expect(photos.locator('img')).toHaveAttribute('src', '/media/r3-color-2.png');
+        await expect(page.getByText(PHOTO_DELETE_ERROR, { exact: true })).toHaveCount(0);
+        expect(captured.deleted).toEqual([`/api/peluches/${DRAFT_SLUG}/color-image/rojo/501/`]);
+      },
+    );
+  }
 });

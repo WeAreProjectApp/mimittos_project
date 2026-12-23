@@ -1,4 +1,5 @@
 import io
+import logging
 
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from django.db import transaction
@@ -18,6 +19,8 @@ from base_feature_app.serializers.catalog import (
     CategorySerializer, GlobalSizeSerializer, GlobalColorSerializer,
 )
 from django_attachments.models import Attachment
+
+logger = logging.getLogger(__name__)
 
 _IMG_MAX = 1400
 _IMG_QUALITY = 82
@@ -61,6 +64,7 @@ def _save_category(serializer, image_file):
         with transaction.atomic():
             return serializer.save(image=prepared_image)
     except Exception as exc:
+        logger.warning('category image save failed (error_type=%s)', type(exc).__name__)
         raise CategoryImageSaveError() from exc
 
 

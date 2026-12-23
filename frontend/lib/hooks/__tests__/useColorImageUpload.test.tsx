@@ -78,7 +78,6 @@ it('retries a failed image and marks it done on success', async () => {
 const savedPhoto = { key: 'saved-photo', id: 9, url: '/srv.jpg', status: 'done' as const }
 
 it.each([
-  ['404', { response: { status: 404 } }],
   ['500', { response: { status: 500 } }],
   ['network failure', new Error('Network Error')],
 ])('preserves the persisted photo after deletion returns %s', async (_name, error) => {
@@ -94,6 +93,19 @@ it.each([
 
   expect(result.current.colorGallery.rojo).toEqual([savedPhoto])
   expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+})
+
+it('takes out a photo that the server no longer has', async () => {
+  mockDelete.mockRejectedValue({ response: { status: 404 } })
+  const otherPhoto = { ...savedPhoto, key: 'other-photo', id: 10, url: '/other.jpg' }
+  const { result } = renderHook(() => useColorImageUpload({
+    resolveUploadSlug: async () => 'osito',
+    initialGallery: { rojo: [savedPhoto, otherPhoto] },
+  }))
+
+  await act(async () => { await result.current.removeImage('rojo', savedPhoto.key) })
+
+  expect(result.current.colorGallery.rojo).toEqual([otherPhoto])
 })
 
 it('removes only the confirmed persisted photo', async () => {
