@@ -140,7 +140,7 @@ test.describe('Authentication', () => {
     const deliveryError = 'No pudimos confirmar el envío del código. Tu cuenta sigue pendiente de verificación. Espera al menos un minuto antes de volver a intentarlo.';
     const waitError = 'Acabas de pedir un código. Espera un minuto antes de pedir otro.';
     const signUpRequests: unknown[] = [];
-    await page.clock.install();
+    await page.clock.install({ time: new Date('2026-10-02T00:00:00Z') });
     await page.route('**/api/google-captcha/site-key/', (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ site_key: null }) })
     );
@@ -151,6 +151,8 @@ test.describe('Authentication', () => {
 
     await page.goto('/sign-up');
     await waitForPageLoad(page);
+    // Stopped, so that "Reenviar en 60s" stays on the screen until the last check.
+    await page.clock.pauseAt(new Date('2026-10-02T01:00:00Z'));
     await page.getByPlaceholder('Sofía').fill('Ana');
     await page.getByPlaceholder('Martínez').fill('García');
     await page.getByPlaceholder('sofia@ejemplo.com').fill('delivery@example.com');

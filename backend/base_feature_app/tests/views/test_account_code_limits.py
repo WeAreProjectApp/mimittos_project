@@ -10,6 +10,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.db import close_old_connections, connection, connections
 from django.urls import reverse
+from django.utils import timezone
 from freezegun import freeze_time
 from rest_framework.test import APIClient
 
@@ -173,6 +174,23 @@ def test_code_request_enforces_hourly_send_budget(api_client, pending_account, m
         assert budget.send_count == 5
         assert PasswordCode.objects.filter(user=pending_account, purpose=purpose).count() == 5
         assert len(mailoutbox) == 5
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('route', 'purpose'), SEND_CASES)
+def test_spent_budget_is_named_before_the_cooldown(api_client, pending_account, mailoutbox,
+                                                 captcha_provider, route, purpose):
+    """Seconds after the fifth code, waiting a minute is not enough: the hourly limit is what counts."""
+    PasswordCodeAttemptBudget.objects.create(
+        user=pending_account, purpose=purpose, send_count=5, last_sent_at=timezone.now(),
+    )
+
+    response = _request_code(api_client, pending_account, route)
+
+    # Bug it catches: someone told to wait a minute who is refused again after waiting.
+    assert response.status_code == 429
+    assert response.json() == LIMIT_ERROR
+    assert mailoutbox == []
 
 
 @pytest.mark.django_db
