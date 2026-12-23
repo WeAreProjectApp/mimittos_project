@@ -1,5 +1,5 @@
 import { test, expect } from '../test-with-coverage';
-import { waitForPageLoad } from '../fixtures';
+import { addToCart, waitForPageLoad } from '../fixtures';
 import { CART_ADD, CART_EMPTY, CART_UPDATE_QTY, CART_REMOVE, CART_SUBTOTAL, CART_PERSIST, CART_MULTIPLE_PRODUCTS } from '../helpers/flow-tags';
 
 test.describe('Shopping Cart', () => {
@@ -11,36 +11,12 @@ test.describe('Shopping Cart', () => {
   });
 
   test('should add peluch to cart', { tag: [...CART_ADD, '@outcome:success'] }, async ({ page }) => {
-    await page.goto('/catalog');
-    await waitForPageLoad(page);
-    await expect(page).toHaveURL(/.*catalog/);
+    const title = await addToCart(page);
 
-    // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-    const peluchCards = page.locator('a[href^="/peluches/"]');
-    const count = await peluchCards.count();
+    await page.goto('/cart');
 
-    if (count > 0) {
-      // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-      await peluchCards.first().click();
-      await waitForPageLoad(page);
-
-      // Select size if available
-      const firstSize = page.getByRole('button', { name: /Pequeño|Mediano/i }).first();
-      if (await firstSize.isVisible()) {
-        await firstSize.click();
-      }
-
-      const addBtn = page.getByRole('button', { name: /Agregar/i });
-      if (await addBtn.isVisible()) {
-        await addBtn.click();
-        await page.waitForLoadState('domcontentloaded');
-      }
-
-      await page.goto('/cart');
-      await waitForPageLoad(page);
-
-      await expect(page.getByText(/Tu carrito está vacío/)).toBeHidden();
-    }
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    await expect(page.getByText(/Tu carrito está vacío/)).toBeHidden();
   });
 
   test('should show empty cart message', { tag: [...CART_EMPTY, '@outcome:display'] }, async ({ page }) => {
@@ -112,29 +88,11 @@ test.describe('Shopping Cart', () => {
   });
 
   test('should show subtotal in cart summary', { tag: [...CART_SUBTOTAL, '@outcome:display'] }, async ({ page }) => {
-    await page.goto('/catalog');
-    await waitForPageLoad(page);
+    await addToCart(page);
 
-    // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-    const peluchCards = page.locator('a[href^="/peluches/"]');
-    const count = await peluchCards.count();
+    await page.goto('/cart');
 
-    if (count > 0) {
-      // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-      await peluchCards.first().click();
-      await waitForPageLoad(page);
-
-      const addBtn = page.getByRole('button', { name: /Agregar/i });
-      if (await addBtn.isVisible()) {
-        await addBtn.click();
-        await page.waitForLoadState('domcontentloaded');
-      }
-
-      await page.goto('/cart');
-      await waitForPageLoad(page);
-
-      await expect(page.locator('text=Subtotal')).toBeVisible();
-    }
+    await expect(page.locator('text=Subtotal')).toBeVisible();
   });
 
   test('should persist cart across page reloads', { tag: [...CART_PERSIST, '@outcome:display'] }, async ({ page }) => {
@@ -202,36 +160,12 @@ test.describe('Shopping Cart', () => {
     }
   });
 
-  test('should add multiple different peluches', { tag: [...CART_MULTIPLE_PRODUCTS] }, async ({ page }) => {
-    await page.goto('/catalog');
-    await waitForPageLoad(page);
+  test('should add multiple different peluches', { tag: [...CART_MULTIPLE_PRODUCTS, '@outcome:success'] }, async ({ page }) => {
+    const titles = [await addToCart(page, 0), await addToCart(page, 1)];
 
-    // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-    const peluchCards = page.locator('a[href^="/peluches/"]');
-    const count = await peluchCards.count();
+    await page.goto('/cart');
 
-    if (count >= 2) {
-      // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-      await peluchCards.nth(0).click();
-      await waitForPageLoad(page);
-      const addBtn0 = page.getByRole('button', { name: /Agregar/i });
-      if (await addBtn0.isVisible()) { await addBtn0.click(); await page.waitForLoadState('domcontentloaded'); }
-
-      await page.goto('/catalog');
-      await waitForPageLoad(page);
-
-      // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-      await peluchCards.nth(1).click();
-      await waitForPageLoad(page);
-      const addBtn1 = page.getByRole('button', { name: /Agregar/i });
-      if (await addBtn1.isVisible()) { await addBtn1.click(); await page.waitForLoadState('domcontentloaded'); }
-
-      await page.goto('/cart');
-      await waitForPageLoad(page);
-
-      const cartItems = page.locator('[data-testid="cart-item"]');
-      const itemCount = await cartItems.count();
-      expect(itemCount).toBeGreaterThanOrEqual(1);
-    }
+    await expect(page.getByRole('heading', { level: 3 })).toContainText(titles);
+    await expect(page.getByRole('button', { name: 'Eliminar' })).toHaveCount(2);
   });
 });
