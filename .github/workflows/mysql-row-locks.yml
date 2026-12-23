@@ -31,6 +31,14 @@ jobs:
               base_feature_app/tests/commands/test_tasks.py::test_checkout_winning_cleanup_retains_the_personalization
               base_feature_app/tests/commands/test_tasks.py::test_cleanup_winning_checkout_leaves_no_partial_order
               base_feature_app/tests/services/test_wompi_service.py::test_concurrent_approvals_have_one_confirmation
+          - pr: 162
+            commit: 5ab1e392ca62d2a97408f1a162f6872412c42e54
+            tree: ee6e36463d33d0887b3b67d5c3422adf99acb127
+            tests: 12
+            more: >-
+              base_feature_app/tests/commands/test_tasks.py::test_checkout_winning_cleanup_retains_the_personalization
+              base_feature_app/tests/commands/test_tasks.py::test_cleanup_winning_checkout_leaves_no_partial_order
+              base_feature_app/tests/services/test_wompi_service.py::test_concurrent_approvals_have_one_confirmation
     defaults:
       run:
         working-directory: backend
