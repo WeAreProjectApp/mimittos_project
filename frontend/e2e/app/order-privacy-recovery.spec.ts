@@ -28,7 +28,7 @@ const paymentInfo = {
 const trackingInfo = {
   order_number: ORDER,
   status: 'pending_payment',
-  payment_status: 'PENDING',
+  payment_status: 'pending',
   customer_name: 'Ana',
   customer_phone: '3001234567',
   address: 'Calle 1',
