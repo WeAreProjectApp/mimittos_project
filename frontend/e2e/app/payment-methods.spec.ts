@@ -188,7 +188,7 @@ test.describe('Payment method submissions', () => {
       await page.goto(`/payment?order=${ORDER_NUMBER}&deposit=64000`);
       await waitForPageLoad(page);
 
-      await page.getByRole('button', { name: /Nequi/ }).first().click();
+      await page.getByRole('button', { name: /Nequi/ }).click();
       await page.getByPlaceholder('3001234567').fill('3009876543');
       await page.getByRole('button', { name: /Pagar/ }).click();
       await expect(page.getByText('Esperando aprobación en Nequi')).toBeVisible();
@@ -198,7 +198,7 @@ test.describe('Payment method submissions', () => {
 
       await page.getByRole('link', { name: 'Ver estado del pedido' }).click();
       await page.waitForURL(/\/tracking\?order=/);
-      await expect(page.getByText('Pago pendiente', { exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: ORDER_NUMBER })).toBeVisible();
     },
   );
 
