@@ -1,4 +1,6 @@
 import pytest
+# Here, before any test stops the clock: when it loads, it keeps the clock of that moment for every request limit.
+from rest_framework import throttling  # noqa: F401
 from rest_framework.test import APIClient
 
 from base_feature_app.tests.factories import (
