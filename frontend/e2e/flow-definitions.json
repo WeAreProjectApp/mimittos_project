@@ -535,10 +535,11 @@
         "user"
       ],
       "priority": "P2",
-      "description": "Authenticated user navigates to /orders and sees their order cards with status badges",
+      "description": "Authenticated user navigates to /orders and sees their order cards with status badges. A failed load keeps the user on the page and offers another try; only a refused session asks to sign in.",
       "expectedSpecs": 1,
       "outcomes": [
-        "display"
+        "display",
+        "failure"
       ]
     },
     "tracking-by-order-number": {

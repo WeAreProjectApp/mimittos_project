@@ -35,16 +35,32 @@ export default function OrdersPage() {
   const { user, signOut } = useAuthStore()
   const [orders, setOrders] = useState<OrderListItem[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [filter, setFilter] = useState<OrderStatus | 'all'>('all')
   const [search, setSearch] = useState('')
 
-  useEffect(() => {
+  const fetchOrders = () => {
     orderService
       .getMyOrders()
       .then((data) => setOrders(data))
-      .catch(() => router.push('/sign-in'))
+      .catch((error) => {
+        // Only a session that the server refuses needs a new sign-in.
+        const status = error?.response?.status
+        if (status === 401 || status === 403) router.push('/sign-in')
+        else setLoadFailed(true)
+      })
       .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    fetchOrders()
   }, [])
+
+  const retry = () => {
+    setLoadFailed(false)
+    setLoading(true)
+    fetchOrders()
+  }
 
   const fullName = user
     ? `${user.first_name ?? ''} ${user.last_name ?? ''}`.trim() || 'Usuario'
@@ -122,6 +138,16 @@ export default function OrdersPage() {
 
           {loading ? (
             <div style={{ padding: 60, textAlign: 'center', color: 'var(--gray-warm)' }}>Cargando pedidos...</div>
+          ) : loadFailed ? (
+            <div role="alert" style={{ background: '#fff', borderRadius: 'var(--radius-lg)', padding: 60, textAlign: 'center', boxShadow: 'var(--shadow-sm)' }}>
+              <div style={{ fontSize: 48 }}>🧸</div>
+              <h3 style={{ fontFamily: "'Quicksand', sans-serif", fontWeight: 700, fontSize: 22, color: 'var(--navy)', margin: '16px 0 10px' }}>
+                No pudimos cargar tus pedidos
+              </h3>
+              <button type="button" onClick={retry} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--coral)', fontFamily: 'inherit', fontSize: 'inherit', fontWeight: 700, cursor: 'pointer' }}>
+                Intentar de nuevo
+              </button>
+            </div>
           ) : visible.length === 0 ? (
             <div style={{ background: '#fff', borderRadius: 'var(--radius-lg)', padding: 60, textAlign: 'center', boxShadow: 'var(--shadow-sm)' }}>
               <div style={{ fontSize: 48 }}>🧸</div>
