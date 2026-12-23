@@ -47,6 +47,7 @@ describe('paymentService', () => {
   })
 
   afterEach(() => {
+    jest.useRealTimers()
     forgetOrderAccess('ORD-001')
     forgetOrderAccess('ORD-PAYMENT')
   })
@@ -159,7 +160,26 @@ describe('paymentService', () => {
         personal_auth_token: 'tok-previous-personal',
       })
 
-      expect(mockFetch.mock.calls).toEqual([['https://sandbox.wompi.co/v1/merchants/pub_test_jest']])
+      expect(mockFetch.mock.calls).toEqual([
+        ['https://sandbox.wompi.co/v1/merchants/pub_test_jest', { signal: expect.any(AbortSignal) }],
+      ])
+    })
+
+    it('stops waiting after 8 seconds when the previous address never answers', async () => {
+      // Fails if a Wompi that hangs leaves the buyer looking at the loading sign.
+      jest.useFakeTimers()
+      const mockFetch = global.fetch as jest.Mock
+      mockGet.mockRejectedValue({ response: { status: 502 } })
+      mockFetch.mockImplementation((_url: string, { signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason))
+        }),
+      )
+
+      const failure = paymentService.getAcceptanceTokens('ORD-001').catch((error: Error) => error.name)
+      await jest.advanceTimersByTimeAsync(8000)
+
+      expect(await failure).toBe('TimeoutError')
     })
 
     it.each([
