@@ -168,6 +168,17 @@ def test_notify_order_shipped_includes_tracking_number_when_available(mock_mail,
 
 @pytest.mark.django_db
 @patch('base_feature_app.services.notification_service.send_mail')
+def test_notify_order_shipped_shows_the_number_alone_without_a_carrier(mock_mail, base_order):
+    """Falla si el correo deja una raya suelta cuando la tienda no cargó la transportadora."""
+    base_order.tracking_number = 'TRACK-12345'
+
+    NotificationService.notify_order_shipped(base_order)
+
+    assert '\nGuía: TRACK-12345\n' in mock_mail.call_args.args[1]
+
+
+@pytest.mark.django_db
+@patch('base_feature_app.services.notification_service.send_mail')
 def test_notify_order_shipped_respects_cooldown(mock_mail, order_with_recent_email):
     result = NotificationService.notify_order_shipped(order_with_recent_email)
     assert result is False

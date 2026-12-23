@@ -1,12 +1,16 @@
 """A status email that comes too soon waits for its turn instead of being lost."""
 from datetime import UTC, datetime, timedelta
+from functools import partial
+from unittest.mock import Mock, patch
 
 import pytest
+from django.core.mail import send_mail
 from freezegun import freeze_time
 from huey.contrib.djhuey import HUEY
 from huey.storage import MemoryStorage
 
 from base_feature_app.models import Order
+from base_feature_app.services import notification_service
 from base_feature_app.services.order_service import OrderService
 from base_feature_app.tests.factories import OrderFactory
 from base_feature_project import tasks
@@ -186,6 +190,47 @@ def test_corrected_number_reaches_the_customer(shipped_order, save_tracking_numb
     assert 'Guía: GUIA-8888 — Servientrega' in mailoutbox[0].body
 
 
+@pytest.mark.parametrize(('start_email', 'number_in_it'), [
+    pytest.param(tasks.send_order_shipped_email.call_local, '', id='it-promises-the-number'),
+    pytest.param(
+        partial(tasks.send_tracking_number_email.call_local, saved_at=SHIPPED_AT), 'GUIA-7777', id='it-has-a-wrong-one',
+    ),
+])
+def test_number_saved_while_an_email_is_leaving_goes_in_the_next_one(
+    save_tracking_number, mailoutbox, monkeypatch, start_email, number_in_it,
+):
+    """The mail server can take seconds, and the email that is leaving says what the order held before."""
+    order = OrderFactory(status=Order.Status.SHIPPED, tracking_number=number_in_it)
+    send_tracking_number = tasks.send_tracking_number_email.call_local
+    waiting = []  # The site has a single worker, so the next email waits until this one has left.
+    monkeypatch.setattr(tasks, 'send_tracking_number_email', lambda *args: waiting.append(args))
+
+    with freeze_time(SHIPPED_AT) as clock:
+        def slow_send_mail(*args, **kwargs):
+            save_tracking_number(order, 'GUIA-8888', at=SHIPPED_AT + timedelta(seconds=2))
+            clock.tick(timedelta(seconds=3))
+            return send_mail(*args, **kwargs)
+
+        with patch.object(notification_service, 'send_mail', slow_send_mail):
+            start_email(order.id)
+        send_tracking_number(*waiting.pop())
+
+    # Bug it catches: a number taken for sent because the email before it finished later.
+    assert ['GUIA-8888' in message.body for message in mailoutbox] == [False, True]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_number_stays_saved_when_the_queue_is_down(shipped_order, save_tracking_number, monkeypatch):
+    """Only the email is lost: the panel gets its usual answer."""
+    monkeypatch.setattr(tasks, 'send_tracking_number_email', Mock(side_effect=ConnectionError))
+
+    save_tracking_number(shipped_order, 'GUIA-8888', at=SHIPPED_AT)
+
+    # Bug it catches: the panel saying "No se pudo actualizar la guía" about a number that was saved.
+    shipped_order.refresh_from_db()
+    assert shipped_order.tracking_number == 'GUIA-8888'
+
+
 def test_number_saved_before_shipping_travels_in_the_shipping_email(
     choose_status, save_tracking_number, email_queue, mailoutbox,
 ):
@@ -209,6 +254,22 @@ def test_held_shipping_email_does_not_repeat_the_number(choose_status, save_trac
 
     # Bug it catches: the same number twice, the second time hours later.
     assert [message.subject for message in mailoutbox] == [f'La guía de tu peluche {order.order_number} 🚚']
+
+
+def test_held_shipping_email_says_the_number_whose_own_email_failed(
+    choose_status, save_tracking_number, email_queue, mailoutbox,
+):
+    """The mail server was down when the number was saved, so the email that waits for its turn tells it."""
+    order = OrderFactory(status=Order.Status.IN_PRODUCTION, last_automated_email_at=PRODUCTION_EMAIL_SENT_AT)
+    choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT)
+    with patch.object(notification_service, 'send_mail', side_effect=TimeoutError):
+        save_tracking_number(order, 'GUIA-8888', at=SHIPPED_AT + timedelta(minutes=2))
+
+    run_due_emails(email_queue, at=NEXT_TURN)
+
+    # Bug it catches: the email that was waiting thrown away because of another one that never left.
+    assert [message.subject for message in mailoutbox] == [f'Tu peluche {order.order_number} está en camino 🚚']
+    assert 'Guía: GUIA-8888 — Servientrega' in mailoutbox[0].body
 
 
 @pytest.mark.parametrize(('status', 'number'), [
