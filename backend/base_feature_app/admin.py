@@ -14,6 +14,7 @@ from django.utils.translation import gettext_lazy as _
 from django_attachments.admin import AttachmentsAdminMixin
 
 from .authentication import user_authentication_rule
+from .forms.admin_login import CaptchaAdminAuthenticationForm
 from .forms.blog import BlogForm
 from .forms.product import ProductForm
 from .forms.user import UserChangeForm, UserCreationForm
@@ -342,6 +343,8 @@ class BaseFeatureAdminSite(admin.AdminSite):
     site_header = 'Peluchelandia Administration'
     site_title = 'Peluchelandia Admin'
     index_title = 'Panel de Control — Peluchelandia'
+    login_form = CaptchaAdminAuthenticationForm
+    login_template = 'admin/captcha_login.html'
 
     def get_app_list(self, request):
         app_dict = self._build_app_dict(request)
@@ -415,6 +418,10 @@ class BaseFeatureAdminSite(admin.AdminSite):
 
 # Create an instance of the custom AdminSite
 admin_site = BaseFeatureAdminSite(name='myadmin')
+
+# /admin-gallery/ is served by Django's default site: it asks for the same captcha.
+admin.site.login_form = CaptchaAdminAuthenticationForm
+admin.site.login_template = 'admin/captcha_login.html'
 
 # Register all models with the custom AdminSite
 admin_site.register(User, BaseFeatureUserAdmin)
