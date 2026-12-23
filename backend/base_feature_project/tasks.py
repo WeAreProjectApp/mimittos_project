@@ -12,6 +12,8 @@ Tasks:
 - send_new_order_admin_alert: Email a Jimmy con nuevo pedido
 - check_unattended_orders: Alerta pedidos sin atender >24h
 - cleanup_unused_media_files: Limpia archivos de personalización sin usar >48h
+- confirm_pending_payments: Cada hora confirma los pedidos que Wompi ya aprobó
+- reconcile_pending_payments: Cada día concilia con Wompi los pedidos sin pagar
 """
 
 import logging
@@ -311,6 +313,46 @@ def cleanup_unused_media_files():
         )
     if deleted:
         order_logger.info('Cleaned up %d unused personalization media file(s).', deleted)
+
+
+HOURLY_PAYMENTS_LIMIT = 30
+
+
+@db_periodic_task(crontab(minute='20'))
+def confirm_pending_payments():
+    """
+    Hourly: confirm the orders whose charge Wompi has already approved.
+
+    Whoever pays and closes the page never reaches /api/payment/check, and the
+    shop only hears from Wompi if its events address is set there. Nothing is
+    cancelled here: a buyer whose charge was declined can still try again until
+    the daily run.
+    """
+    from base_feature_app.models import Order, WompiTransaction
+    from base_feature_app.services.wompi_service import WompiService
+
+    txs = WompiTransaction.objects.filter(
+        order__status=Order.Status.PENDING_PAYMENT,
+    ).exclude(wompi_id='').order_by('-created_at')[:HOURLY_PAYMENTS_LIMIT]
+
+    confirmed = 0
+    unanswered = 0
+    for tx in txs:
+        wompi_data = WompiService.fetch_transaction(tx.wompi_id)
+        if not wompi_data:
+            unanswered += 1
+            if unanswered == 3:
+                # Wompi is down. Each question waits 10 seconds, and other tasks need this worker.
+                break
+        elif (wompi_data.get('status') or '').upper() == 'APPROVED':
+            tx = WompiService.apply_transaction_data(
+                tx.reference, wompi_data,
+                notes=f'Pago Wompi APPROVED: {wompi_data.get("status_message") or "sin detalle"}',
+            )
+            confirmed += int(tx.order.status == Order.Status.PAYMENT_CONFIRMED)
+
+    if confirmed or unanswered:
+        order_logger.info('confirm_pending_payments: confirmed=%s unanswered=%s', confirmed, unanswered)
 
 
 @db_periodic_task(crontab(hour='5', minute='0'))
