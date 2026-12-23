@@ -374,9 +374,12 @@ def reconcile_pending_payments():
     - If Wompi reports the last one DECLINED/VOIDED/ERROR → cancel the order.
     - If the last try is >24h old and Wompi gave no terminal status → cancel
       as ABANDONED. If Wompi does not answer, the next run asks again.
+    - An attempt can stay open after its order was paid by another one, or
+      cancelled. It is asked about for a week: if it goes through, the shop
+      gets an email.
     """
-    from base_feature_app.models import Order, WompiTransaction
-    from base_feature_app.services.wompi_service import WompiService
+    from base_feature_app.models import Order, PaymentAttempt, WompiTransaction
+    from base_feature_app.services.wompi_service import OPEN_ENDED, WompiService
 
     cutoff_recent = timezone.now() - timedelta(hours=1)
     cutoff_stale = timezone.now() - timedelta(hours=24)
@@ -413,6 +416,12 @@ def reconcile_pending_payments():
                     ),
                 )
                 cancelled_stale += int(cancelled)
+
+    left_open = PaymentAttempt.objects.filter(
+        status__in=OPEN_ENDED, created_at__gte=timezone.now() - timedelta(days=7),
+    ).exclude(payment__order__status=Order.Status.PENDING_PAYMENT)
+    for tx in WompiTransaction.objects.filter(pk__in=left_open.values('payment')):
+        unanswered += int(not WompiService.refresh_attempts(tx))
 
     if confirmed or cancelled_decline or cancelled_stale or unanswered:
         order_logger.info(

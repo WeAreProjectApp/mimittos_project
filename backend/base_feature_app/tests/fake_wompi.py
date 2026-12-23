@@ -41,6 +41,7 @@ class FakeWompi:
         self.is_silent = False
         self.questions = 0
         self.on_question = lambda: None
+        self.hidden = ()
 
     def add(self, charge_id, reference, status='PENDING', method='NEQUI'):
         """Keep a charge, as if somebody had asked for it before."""
@@ -69,7 +70,10 @@ class FakeWompi:
         if self.is_silent:
             raise requests.ConnectTimeout('too slow')
         if params:
-            return wompi_answer({'data': [c for c in self.charges.values() if c['reference'] == params['reference']]})
+            return wompi_answer({'data': [
+                charge for charge_id, charge in self.charges.items()
+                if charge['reference'] == params['reference'] and charge_id not in self.hidden
+            ]})
         return wompi_answer({'data': self.charges[url.rsplit('/', 1)[-1]]})
 
     def ends(self, charge_id, status):

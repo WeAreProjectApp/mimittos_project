@@ -191,3 +191,27 @@ def test_the_daily_look_cancels_the_order_of_a_known_decline(payment, wompi):
 
     assert _order_status(payment) == Order.Status.CANCELLED
     assert payment.order.status_history.get().notes == 'Pago Wompi DECLINED: sin detalle'
+
+
+@override_settings(ADMIN_EMAIL='shop@example.com')
+@pytest.mark.parametrize('order_status', [Order.Status.PAYMENT_CONFIRMED, Order.Status.CANCELLED])
+def test_the_daily_look_hears_of_a_charge_that_goes_through_after_its_order_closed(
+    payment, wompi, mailoutbox, django_capture_on_commit_callbacks, order_status,
+):
+    """Catches: money received for an order that was already paid or cancelled, and nobody at the shop knows."""
+    pay(payment, 'PSE')
+    pay(payment, 'NEQUI')
+    if order_status == Order.Status.PAYMENT_CONFIRMED:
+        wompi.tells('charge-2', 'APPROVED')
+    else:
+        Order.objects.filter(pk=payment.order_id).update(status=order_status)
+    wompi.ends('charge-1', 'APPROVED')
+
+    for _day in range(2):
+        with django_capture_on_commit_callbacks(execute=True):
+            reconcile_pending_payments.call_local()
+
+    assert _order_status(payment) == order_status
+    assert [message.subject for message in mailoutbox if message.subject.startswith('Revisar pago')] == [
+        f'Revisar pago Wompi — {payment.order.order_number}',
+    ]

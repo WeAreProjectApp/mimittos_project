@@ -80,6 +80,7 @@ def test_a_charge_that_wompi_refused_does_not_block_the_next(payment, wompi):
     pay(payment)
 
     assert wompi.references() == [f'{_REFERENCE}-2']
+    assert wompi.questions == 0
 
 
 def test_a_bank_payment_without_an_address_lets_the_buyer_use_another_method(payment, wompi):
@@ -155,6 +156,35 @@ def test_a_charge_that_never_reached_wompi_blocks_only_for_a_minute(payment, wom
     assert wompi.references() == [f'{_REFERENCE}-2']
 
 
+def test_a_charge_given_up_for_lost_counts_again_if_it_turns_up(payment, wompi):
+    """Catches: money that comes in from a charge that the shop had stopped asking about."""
+    with freeze_time('2026-12-23 15:00:00') as clock:
+        wompi.loses_the_answer = True
+        with pytest.raises(requests.ReadTimeout):
+            pay(payment)
+        wompi.hidden = ('charge-1',)
+        clock.tick(61)
+        pay(payment)
+    wompi.hidden = ()
+
+    assert _refusal(payment) == PAYMENT_IN_PROGRESS
+    assert outcome(payment)[1] == [('charge-1', 'pending'), ('charge-2', 'pending')]
+
+    wompi.ends('charge-1', 'APPROVED')
+    assert _refusal(payment) == ALREADY_PAID
+    assert outcome(payment)[0] == ('charge-1', 'approved', Order.Status.PAYMENT_CONFIRMED)
+
+
+def test_no_charge_starts_while_wompi_does_not_answer_about_a_lost_one(payment, wompi):
+    """Catches: a second charge started without knowing whether the lost one exists."""
+    payment.attempts.create(reference=_REFERENCE, status='error')
+    wompi.is_silent = True
+
+    assert _refusal(payment) == RESULT_UNKNOWN
+
+    assert wompi.references() == []
+
+
 @pytest.mark.parametrize('status_code', [408, 429, 500])
 def test_an_error_that_is_not_a_refusal_keeps_the_doubt(payment, wompi, status_code):
     """Catches: a second charge after an answer that does not say whether the first one was made."""
@@ -165,10 +195,13 @@ def test_an_error_that_is_not_a_refusal_keeps_the_doubt(payment, wompi, status_c
     assert _refusal(payment) == RESULT_UNKNOWN
 
 
-def test_a_reference_that_wompi_already_knows_is_not_taken_for_a_refusal(payment, wompi):
+@pytest.mark.parametrize('error', [
+    pytest.param({'type': 'INPUT_VALIDATION_ERROR', 'messages': {'reference': ['La referencia ya ha sido usada']}}, id='today'),
+    pytest.param({'type': 'DUPLICATED', 'reason': 'La referencia ya ha sido usada'}, id='another-shape'),
+])
+def test_a_reference_that_wompi_already_knows_is_not_taken_for_a_refusal(payment, wompi, error):
     """Catches: starting another charge when Wompi has just said that there is one."""
-    used = {'error': {'type': 'INPUT_VALIDATION_ERROR', 'messages': {'reference': ['La referencia ya ha sido usada']}}}
-    wompi.next_answer = wompi_answer(used, 422)
+    wompi.next_answer = wompi_answer({'error': error}, 422)
     with pytest.raises(requests.HTTPError):
         pay(payment)
 
@@ -214,6 +247,19 @@ def test_late_news_of_an_earlier_try_leaves_the_current_one_alone(payment, wompi
     WompiService.apply_transaction_data(_REFERENCE, wompi.charges['charge-1'], cancel_failed=True)
 
     assert outcome(payment)[0] == ('charge-2', 'pending', Order.Status.PENDING_PAYMENT)
+
+
+def test_a_decline_does_not_cancel_an_order_with_another_charge_alive(payment, wompi):
+    """Catches: an order cancelled while an earlier charge of its buyer can still go through."""
+    for charge_id, reference, status in (('charge-1', _REFERENCE, 'PENDING'), ('charge-2', f'{_REFERENCE}-2', 'DECLINED')):
+        wompi.add(charge_id, reference, status)
+        payment.attempts.create(reference=reference, wompi_id=charge_id)
+
+    WompiService.refresh_attempts(payment, cancel_failed=True)
+
+    assert outcome(payment) == (
+        ('charge-2', 'declined', Order.Status.PENDING_PAYMENT), [('charge-1', 'pending'), ('charge-2', 'declined')],
+    )
 
 
 @override_settings(ADMIN_EMAIL='shop@example.com')
