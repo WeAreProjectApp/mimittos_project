@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 # Asked when the payment page opens, for each of the two addresses: a slow Wompi must not hold the shop.
 ACCEPTANCE_TIMEOUT_SECONDS = 3
-# Each of those waits holds one of the few server processes, so an address that failed is left alone for a while.
+# Each of those waits holds one of the few server processes, so an address that did not answer is left alone for a while.
 ACCEPTANCE_PAUSE_SECONDS = 30
 # What Wompi answered on 2026-12-23 to an empty public key (400 and 401) and to a wrong one (422).
 PUBLIC_KEY_REFUSED_STATUSES = (400, 401, 422)
@@ -554,8 +554,8 @@ class WompiService:
 
         `address` is the name for the log and the cache: the url can carry the key.
         """
-        failed_lately = f'wompi-acceptance-failed-{address}'
-        if cache.get(failed_lately):
+        did_not_answer = f'wompi-acceptance-silent-{address}'
+        if cache.get(did_not_answer):
             return {}
         try:
             resp = requests.get(url, headers=headers, timeout=ACCEPTANCE_TIMEOUT_SECONDS)
@@ -574,7 +574,8 @@ class WompiService:
                 'Wompi acceptance request failed (address=%s error_type=%s status=%s)',
                 address, type(exc).__name__, status_code,
             )
-            cache.set(failed_lately, True, ACCEPTANCE_PAUSE_SECONDS)
+            if isinstance(exc, requests.Timeout):
+                cache.set(did_not_answer, True, ACCEPTANCE_PAUSE_SECONDS)
             if status_code in PUBLIC_KEY_REFUSED_STATUSES:
                 logger.error('WOMPI_PUBLIC_KEY_REFUSED: check WOMPI_PUBLIC_KEY on this server, it is empty or wrong')
             return {}
