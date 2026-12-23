@@ -2,11 +2,11 @@ import csv
 import io
 from datetime import date
 
-from django.db.models import Case, Count, DecimalField, Exists, OuterRef, Prefetch, Q, Sum, When
+from django.db.models import Case, Count, DecimalField, Exists, F, OuterRef, Prefetch, Q, Sum, When
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
-from base_feature_app.models import Order, OrderItem, PageView, Peluch
+from base_feature_app.models import Order, OrderItem, PageView, Peluch, WompiTransaction
 
 
 EXPORT_ORDER_CHUNK_SIZE = 100
@@ -17,8 +17,13 @@ PAID_ONLINE = Case(
     When(payment_mode=Order.PaymentMode.FULL, then='amount_paid_now'),
     default='deposit_amount',
 )
-# Orders with nothing paid: `PAID_ONLINE` says what they would pay.
-NOT_PAID = (Order.Status.PENDING_PAYMENT, Order.Status.CANCELLED)
+
+
+def _money_came_in(order) -> bool:
+    """Tell whether an order was paid. One that is cancelled may have been, and then the shop has to give it back."""
+    if order.status == Order.Status.CANCELLED:
+        return order.payment_status == WompiTransaction.Status.APPROVED
+    return order.status != Order.Status.PENDING_PAYMENT
 
 
 def _csv_safe_cell(value):
@@ -176,7 +181,7 @@ class AnalyticsService:
         orders = Order.objects.filter(
             created_at__date__gte=date_from,
             created_at__date__lte=date_to,
-        ).annotate(paid_online=PAID_ONLINE).prefetch_related(
+        ).annotate(paid_online=PAID_ONLINE, payment_status=F('payment__status')).prefetch_related(
             Prefetch(
                 'items',
                 queryset=OrderItem.objects.select_related('peluch', 'size', 'color'),
@@ -203,7 +208,7 @@ class AnalyticsService:
                     order.department,
                     order.get_status_display(),
                     order.paid_online + order.balance_amount,  # `total_amount` is only the products.
-                    0 if order.status in NOT_PAID else order.paid_online,
+                    order.paid_online if _money_came_in(order) else 0,
                     order.balance_amount,
                     order.tracking_number,
                     order.shipping_carrier,

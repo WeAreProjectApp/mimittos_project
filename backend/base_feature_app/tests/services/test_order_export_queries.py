@@ -22,6 +22,7 @@ from base_feature_app.services.analytics_service import (
     EXPORT_ORDER_CHUNK_SIZE,
     AnalyticsService,
 )
+from base_feature_app.tests.factories import WompiTransactionFactory
 
 
 def _catalog(index: int = 0) -> tuple[Peluch, GlobalSize, GlobalColor]:
@@ -230,16 +231,23 @@ def test_export_orders_csv_amounts_add_up(amounts, exported_amounts):
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize('status', [Order.Status.PENDING_PAYMENT, Order.Status.CANCELLED])
-def test_export_orders_csv_shows_nothing_paid_for_an_unpaid_order(status):
-    """The total of the order is still there, and what was paid is zero."""
+@pytest.mark.parametrize(('status', 'payment_status', 'paid'), [
+    pytest.param(Order.Status.PENDING_PAYMENT, 'pending', '0', id='waiting-for-its-payment'),
+    pytest.param(Order.Status.CANCELLED, None, '0', id='cancelled-without-a-payment'),
+    pytest.param(Order.Status.CANCELLED, 'declined', '0', id='cancelled-after-a-decline'),
+    pytest.param(Order.Status.CANCELLED, 'approved', '5000', id='cancelled-after-paying'),
+])
+def test_export_orders_csv_shows_as_paid_only_what_came_in(status, payment_status, paid):
+    """The total of the order is always there, and what was paid is what the shop received."""
     order = _create_orders_with_items(1)[0]
     Order.objects.filter(pk=order.pk).update(status=status, balance_amount=6500)
+    if payment_status:
+        WompiTransactionFactory(order=order, status=payment_status)
 
     row = _csv_rows(AnalyticsService.export_orders_csv(date(2000, 1, 1), date(2100, 1, 1)))[1]
 
-    # Bug it catches: an order that nobody paid, exported as if its deposit had arrived.
-    assert row[7:10] == ['11500', '0', '6500']
+    # Bugs it catches: a deposit that never arrived shown as paid, or a refund that nobody sees is due.
+    assert row[7:10] == ['11500', paid, '6500']
 
 
 @pytest.mark.django_db
