@@ -1244,7 +1244,7 @@ Private process sends X-Order-Access; an access denial clears the stale capabili
 | **Frontend route** | `/payment` |
 | **API endpoints** | `POST /api/payment/process/` (via `paymentService.processNequi`) |
 
-User selects the **Nequi** tab on `/payment`, enters the 10-digit Colombian phone number, and submits. `paymentService.processNequi` triggers a push notification to the user's phone for approval. On success navigates to `/order-confirmed`.
+User selects the **Nequi** tab on `/payment`, enters the 10-digit Colombian phone number, and submits. `paymentService.processNequi` triggers a push notification to the user's phone for approval. On success navigates to `/order-confirmed`. While Nequi has not answered, that page counts five minutes down and checks the status every 3 seconds. After the countdown it says that there is no answer yet, asks not to pay again, links to the order status, and keeps checking every 15 seconds for another half hour.
 
 ### payment-pse-submit
 
