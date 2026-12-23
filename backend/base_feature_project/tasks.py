@@ -24,6 +24,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from huey import crontab
 from huey.contrib.djhuey import db_periodic_task, db_task
@@ -335,11 +336,13 @@ def confirm_pending_payments():
     cancelled here: a buyer whose charge was declined can still try again until
     the daily run.
     """
-    from base_feature_app.models import Order, WompiTransaction
+    from base_feature_app.models import Order, PaymentAttempt, WompiTransaction
     from base_feature_app.services.wompi_service import WompiService
 
+    # An order that nobody tried to pay has nothing to ask about, and must not take the place of one that was paid.
+    tried = Q(pk__in=PaymentAttempt.objects.values('payment')) | ~Q(wompi_id='')
     txs = WompiTransaction.objects.filter(
-        order__status=Order.Status.PENDING_PAYMENT,
+        tried, order__status=Order.Status.PENDING_PAYMENT,
     ).order_by('-created_at')[:HOURLY_PAYMENTS_LIMIT]
 
     confirmed = 0

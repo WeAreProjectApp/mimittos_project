@@ -76,6 +76,13 @@ def test_the_shop_hears_once_about_a_payment_seen_twice(
     assert payment.order.status_history.count() == 1
 
 
+def test_the_hourly_look_does_not_ask_about_an_order_that_nobody_tried_to_pay(payment, wompi):
+    """Catches: a question to Wompi, every hour, for each cart that was left halfway."""
+    confirm_pending_payments.call_local()
+
+    assert wompi.questions == 0
+
+
 def test_the_hourly_look_gives_up_when_wompi_is_down(db, wompi):
     """Catches: the emails of the shop waiting minutes behind questions that nobody answers."""
     for payment in WompiTransactionFactory.create_batch(5):
@@ -89,9 +96,10 @@ def test_the_hourly_look_gives_up_when_wompi_is_down(db, wompi):
 
 @patch('base_feature_project.tasks.HOURLY_PAYMENTS_LIMIT', 2)
 def test_the_hourly_look_starts_with_the_newest_and_has_a_limit(db, wompi):
-    """Catches: hundreds of questions to Wompi in a row, or the last buyer left for the next hour."""
+    """Catches: hundreds of questions to Wompi in a row, or a paid order left out by carts that nobody tried to pay."""
+    WompiTransactionFactory.create_batch(2)
     payments = WompiTransactionFactory.create_batch(3)
-    for age, payment in enumerate(payments):
+    for age, payment in enumerate(payments, start=1):
         pay(payment)
         _make_older(payment, age)
     for charge_id in wompi.charges:

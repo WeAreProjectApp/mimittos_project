@@ -143,6 +143,16 @@ def test_a_charge_that_never_reached_wompi_blocks_only_for_a_minute(payment, wom
     assert wompi.references() == [f'{_REFERENCE}-2']
 
 
+@pytest.mark.parametrize('status_code', [408, 429, 500])
+def test_an_error_that_is_not_a_refusal_keeps_the_doubt(payment, wompi, status_code):
+    """Catches: a second charge after an answer that does not say whether the first one was made."""
+    wompi.next_answer = wompi_answer({'error': {'type': 'UNKNOWN'}}, status_code)
+    with pytest.raises(requests.HTTPError):
+        pay(payment)
+
+    assert _refusal(payment) == RESULT_UNKNOWN
+
+
 def test_a_reference_that_wompi_already_knows_is_not_taken_for_a_refusal(payment, wompi):
     """Catches: starting another charge when Wompi has just said that there is one."""
     used = {'error': {'type': 'INPUT_VALIDATION_ERROR', 'messages': {'reference': ['La referencia ya ha sido usada']}}}

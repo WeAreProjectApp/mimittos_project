@@ -21,6 +21,8 @@ ACCEPTANCE_PAUSE_SECONDS = 30
 PUBLIC_KEY_REFUSED_STATUSES = (400, 401, 422)
 # Asking for a charge takes half a minute at most. If Wompi does not know its reference after this, it never got it.
 LOST_ATTEMPT_AFTER = timedelta(seconds=60)
+# How Wompi says that it did not make a charge. Any other error leaves the doubt: too many requests, or a cut on its side.
+REFUSED_STATUSES = (400, 401, 403, 404, 422)
 # How a charge ends, as Wompi calls it.
 ENDED = (
     WompiTransaction.Status.APPROVED, WompiTransaction.Status.DECLINED,
@@ -514,7 +516,7 @@ class WompiService:
     @staticmethod
     def _was_refused(resp) -> bool:
         """Tell whether Wompi turned a charge down without creating it, so nothing can go through under its reference."""
-        if resp.status_code >= 500:
+        if resp.status_code not in REFUSED_STATUSES:
             return False
         try:
             messages = resp.json()['error']['messages'] or {}
