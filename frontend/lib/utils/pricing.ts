@@ -17,3 +17,8 @@ export function onlinePaymentLabel(mode?: PaymentMode): string {
 export function onlinePaymentAmount(order: Pick<OrderListItem, 'payment_mode' | 'amount_paid_now' | 'deposit_amount'>): number {
   return order.payment_mode === 'full' ? order.amount_paid_now : order.deposit_amount
 }
+
+/** What the order costs the customer in all: the online payment plus the balance, which already hold shipping and discount. `total_amount` is only the products. */
+export function orderTotal(order: Pick<OrderListItem, 'payment_mode' | 'amount_paid_now' | 'deposit_amount' | 'balance_amount'>): number {
+  return onlinePaymentAmount(order) + order.balance_amount
+}
