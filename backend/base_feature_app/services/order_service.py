@@ -23,9 +23,17 @@ class OrderService:
 
     @staticmethod
     def generate_order_number() -> str:
-        date_str = timezone.now().strftime('%Y%m%d')
-        suffix = uuid.uuid4().hex[:4].upper()
-        return f'MMT-{date_str}-{suffix}'
+        """Return a number that no other order has.
+
+        It ends in 4 random characters, and 2 orders of the same day can get the same ones. The
+        second order gets 1 more.
+        """
+        prefix = f'MMT-{timezone.now():%Y%m%d}-'
+        token = uuid.uuid4().hex.upper()
+        length = 4
+        while Order.objects.filter(order_number=prefix + token[:length]).exists():
+            length += 1
+        return prefix + token[:length]
 
     @staticmethod
     def calculate_deposit(total: int) -> int:
@@ -133,6 +141,7 @@ class OrderService:
             balance_amount = (product_subtotal - deposit_amount) + shipping_amount
 
         order = Order.objects.create(
+            order_number=OrderService.generate_order_number(),
             customer=user,
             total_amount=total_amount,
             deposit_amount=deposit_amount,
