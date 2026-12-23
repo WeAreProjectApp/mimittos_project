@@ -233,7 +233,7 @@ export default function PedidosAdminPage() {
                   <td style={{ ...tdStyle, fontWeight: 700, color: 'var(--terracotta)', whiteSpace: 'nowrap' }}>{fmt(o.total_amount)}</td>
                   <td style={{ ...tdStyle, whiteSpace: 'nowrap' }}>
                     {fmt(onlinePaymentAmount(o))}
-                    {o.payment_mode === 'full' && <div style={{ fontSize: 11, color: 'var(--gray-warm)' }}>{PAYMENT_MODE_LABELS.full}</div>}
+                    {o.payment_mode === 'full' && <div style={{ fontSize: 11, color: 'var(--gray-warm)' }}>Eligió pago completo</div>}
                   </td>
                   <td style={{ ...tdStyle, color: 'var(--gray-warm)', whiteSpace: 'nowrap' }}>{fmtDate(o.created_at)}</td>
                   <td style={tdStyle} onClick={(e) => e.stopPropagation()}>

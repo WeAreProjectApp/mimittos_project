@@ -30,6 +30,16 @@ function fmtDate(s: string) {
   return new Date(s).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
+/** Payment line of an order. A cancelled one has none: nothing is due, and this list does not say whether it was charged. */
+function paymentSummary(order: OrderListItem): string | null {
+  if (order.status === 'cancelled') return null
+  const amounts = `${fmt(onlinePaymentAmount(order))} · Saldo ${fmt(order.balance_amount)}`
+  if (order.status === 'pending_payment') {
+    return `${order.payment_mode === 'full' ? 'Pago' : 'Abono'} pendiente ${amounts}`
+  }
+  return `${onlinePaymentLabel(order.payment_mode)} ${amounts}`
+}
+
 export default function OrdersPage() {
   const router = useRouter()
   useRequireAuth({ redirectStaff: true })
@@ -135,6 +145,7 @@ export default function OrdersPage() {
             </div>
           ) : visible.map((order) => {
             const sc = STATUS_CONFIG[order.status]
+            const payment = paymentSummary(order)
 
             return (
               <div key={order.order_number} style={{ background: '#fff', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', marginBottom: 16, overflow: 'hidden' }}>
@@ -157,9 +168,11 @@ export default function OrdersPage() {
                   <div style={{ flex: 1, minWidth: 200 }}>
                     <span style={{ fontSize: 13, color: 'var(--gray-warm)' }}>{order.city}, {order.department}</span>
                   </div>
-                  <span style={{ display: 'inline-flex', gap: 6, padding: '6px 10px', borderRadius: 8, fontSize: 11, fontWeight: 700, background: '#FFF3E0', color: '#E65100' }}>
-                    💳 {onlinePaymentLabel(order.payment_mode)} {fmt(onlinePaymentAmount(order))} · Saldo {fmt(order.balance_amount)}
-                  </span>
+                  {payment && (
+                    <span style={{ display: 'inline-flex', gap: 6, padding: '6px 10px', borderRadius: 8, fontSize: 11, fontWeight: 700, background: '#FFF3E0', color: '#E65100' }}>
+                      💳 {payment}
+                    </span>
+                  )}
                   <div style={{ display: 'flex', gap: 8 }}>
                     <Link href={`/tracking?order=${order.order_number}`} style={{ padding: '9px 16px', borderRadius: 999, fontSize: 12, fontWeight: 700, background: 'var(--coral)', color: '#fff', textDecoration: 'none' }}>
                       Seguimiento →
