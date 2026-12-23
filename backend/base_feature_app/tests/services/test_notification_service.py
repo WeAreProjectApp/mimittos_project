@@ -8,6 +8,7 @@ import pytest
 from django.core import signing
 from django.test import override_settings
 from django.utils import timezone
+from django.utils.html import strip_tags
 
 from base_feature_app.models import Order
 from base_feature_app.services.notification_service import NotificationService
@@ -29,10 +30,29 @@ def base_order(db):
         department='Antioquia',
         total_amount=120000,
         deposit_amount=60000,
+        amount_paid_now=60000,
         balance_amount=60000,
         tracking_number='',
         shipping_carrier='',
     )
+
+
+@pytest.fixture(params=[
+    (Order.PaymentMode.FULL, 154000, 0, 'Pago realizado', 'Pago realizado', '$154,000 COP'),
+    (Order.PaymentMode.DEPOSIT, 80000, 90000, 'Abono pagado', 'Abono', '$80,000 COP'),
+], ids=['full', 'deposit'])
+def paid_order(base_order, request):
+    mode, amount, balance, customer_label, admin_label, expected_amount = request.param
+    base_order.payment_mode = mode
+    base_order.total_amount = 160000
+    base_order.deposit_amount = 80000
+    base_order.shipping_amount = 10000
+    base_order.discount_amount = 16000
+    base_order.amount_paid_now = amount
+    base_order.balance_amount = balance
+    base_order.status = Order.Status.PAYMENT_CONFIRMED
+    base_order.save()
+    return base_order, customer_label, admin_label, expected_amount
 
 
 @pytest.fixture
@@ -49,9 +69,35 @@ def order_with_old_email(base_order):
     return base_order
 
 
+def _visible_html(message):
+    """Return what the HTML version of an email shows, on a single line."""
+    return ' '.join(strip_tags(message.alternatives[0].content).split())
+
+
 # ---------------------------------------------------------------------------
 # notify_order_confirmation
 # ---------------------------------------------------------------------------
+
+@pytest.mark.django_db
+def test_confirmation_text_reports_paid_amount(paid_order, mailoutbox):
+    order, label, _admin_label, expected_amount = paid_order
+
+    NotificationService.notify_order_confirmation(order)
+
+    assert f'{label}: {expected_amount}' in mailoutbox[0].body
+    assert f'Saldo contraentrega: ${order.balance_amount:,} COP' in mailoutbox[0].body
+
+
+@pytest.mark.django_db
+def test_confirmation_html_reports_paid_amount(paid_order, mailoutbox):
+    order, label, _admin_label, expected_amount = paid_order
+
+    NotificationService.notify_order_confirmation(order)
+
+    html = mailoutbox[0].alternatives[0].content
+    assert re.search(rf'{re.escape(label)}.*?{re.escape(expected_amount)}', html, re.DOTALL)
+    assert re.search(rf'Saldo contraentrega.*?\${order.balance_amount:,} COP', html, re.DOTALL)
+
 
 @pytest.mark.django_db
 @patch('base_feature_app.services.notification_service.send_mail')
@@ -166,6 +212,32 @@ def test_notify_order_shipped_includes_tracking_number_when_available(mock_mail,
     assert 'TRACK-12345' in call_args[0][1]
 
 
+ALL_PAID = 'Ya está todo pagado: no tienes que pagar nada al recibirlo.'
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('balance', 'text_reminder', 'html_reminder'), [
+    pytest.param(
+        60000,
+        'Recuerda que al recibir el pedido pagarás el saldo: $60,000 COP.',
+        'Recuerda que al recibir el pedido pagarás el saldo restante directamente al mensajero.',
+        id='deposit',
+    ),
+    pytest.param(0, ALL_PAID, ALL_PAID, id='everything-paid'),
+])
+def test_shipped_email_asks_only_for_what_is_owed(base_order, mailoutbox, balance, text_reminder, html_reminder):
+    """Whoever paid everything online is not asked to pay the courier."""
+    base_order.balance_amount = balance
+    base_order.tracking_number = 'TRACK-12345'
+
+    NotificationService.notify_order_shipped(base_order)
+
+    # Bug it catches: a customer who already paid and is told to pay again on delivery.
+    assert f'\n\n{text_reminder}\n\n' in mailoutbox[0].body
+    assert html_reminder in _visible_html(mailoutbox[0])
+    assert f'Saldo contraentrega ${balance:,} COP' in _visible_html(mailoutbox[0])
+
+
 @pytest.mark.django_db
 @patch('base_feature_app.services.notification_service.send_mail')
 def test_notify_order_shipped_respects_cooldown(mock_mail, order_with_recent_email):
@@ -176,6 +248,46 @@ def test_notify_order_shipped_respects_cooldown(mock_mail, order_with_recent_ema
 # ---------------------------------------------------------------------------
 # notify_new_order_admin
 # ---------------------------------------------------------------------------
+
+@pytest.mark.django_db
+@override_settings(ADMIN_EMAIL='admin@example.com')
+def test_admin_notification_text_reports_paid_amount(paid_order, mailoutbox):
+    order, _customer_label, label, expected_amount = paid_order
+
+    NotificationService.notify_new_order_admin(order)
+
+    assert f'{label}: {expected_amount}' in mailoutbox[0].body
+
+
+@pytest.mark.django_db
+@override_settings(ADMIN_EMAIL='admin@example.com')
+def test_admin_notification_html_reports_paid_amount(paid_order, mailoutbox):
+    order, _customer_label, label, expected_amount = paid_order
+
+    NotificationService.notify_new_order_admin(order)
+
+    html = mailoutbox[0].alternatives[0].content
+    assert re.search(rf'{re.escape(label)}.*?{re.escape(expected_amount)}', html, re.DOTALL)
+
+
+@pytest.mark.django_db
+@override_settings(ADMIN_EMAIL='admin@example.com')
+@pytest.mark.parametrize(('payment_mode', 'paid', 'balance', 'total'), [
+    pytest.param(Order.PaymentMode.DEPOSIT, 60000, 70000, '$130,000 COP', id='deposit-with-shipping'),
+    pytest.param(Order.PaymentMode.FULL, 118000, 0, '$118,000 COP', id='full-payment-with-discount'),
+])
+def test_admin_notification_total_is_what_the_order_costs(base_order, mailoutbox, payment_mode, paid, balance, total):
+    """The shop takes the payment off this total to know what the courier has to collect."""
+    base_order.payment_mode = payment_mode
+    base_order.amount_paid_now = paid
+    base_order.balance_amount = balance
+
+    NotificationService.notify_new_order_admin(base_order)
+
+    # Bug it catches: a courier who is told to collect the balance without the shipping.
+    assert f'\nTotal: {total}\n' in mailoutbox[0].body
+    assert f' Total {total} ' in _visible_html(mailoutbox[0])
+
 
 @pytest.mark.django_db
 @patch('base_feature_app.services.notification_service.send_mail')

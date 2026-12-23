@@ -36,6 +36,12 @@ def _money(value) -> str:
         return f'${value} COP'
 
 
+def _payment_summary(order: Order, *, deposit_label: str) -> tuple[str, str]:
+    """Describe the persisted payment without replacing it with the deposit quote."""
+    label = 'Pago realizado' if order.payment_mode == Order.PaymentMode.FULL else deposit_label
+    return label, _money(order.amount_paid_now)
+
+
 class NotificationService:
 
     @staticmethod
@@ -50,12 +56,13 @@ class NotificationService:
         frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:3000')
         tracking_url = OrderAccessService.tracking_url(order)
         register_url = f'{frontend_url}/auth/register'
+        payment_label, payment_amount = _payment_summary(order, deposit_label='Abono pagado')
 
         subject = f'¡Tu pedido {order.order_number} está confirmado! 🧸'
         body = (
             f'Hola {order.customer_name},\n\n'
             f'¡Tu pago fue procesado exitosamente! Tu pedido {order.order_number} está confirmado.\n\n'
-            f'Abono pagado: ${order.deposit_amount:,} COP\n'
+            f'{payment_label}: {payment_amount}\n'
             f'Saldo contraentrega: ${order.balance_amount:,} COP\n\n'
             f'Seguimiento de tu pedido:\n{tracking_url}\n\n'
         )
@@ -85,7 +92,7 @@ class NotificationService:
             )
         details = [
             {'label': 'Número de pedido', 'value': order.order_number},
-            {'label': 'Abono pagado', 'value': _money(order.deposit_amount)},
+            {'label': payment_label, 'value': payment_amount},
             {'label': 'Saldo contraentrega', 'value': _money(order.balance_amount)},
         ]
         html = render_email_html(
@@ -144,11 +151,16 @@ class NotificationService:
             f'Guía: {order.tracking_number} — {order.shipping_carrier}'
             if order.tracking_number else 'La guía estará disponible pronto.'
         )
+        if order.balance_amount:
+            text_reminder = f'Recuerda que al recibir el pedido pagarás el saldo: ${order.balance_amount:,} COP.'
+            html_reminder = 'Recuerda que al recibir el pedido pagarás el saldo restante directamente al mensajero.'
+        else:
+            text_reminder = html_reminder = 'Ya está todo pagado: no tienes que pagar nada al recibirlo.'
         body = (
             f'Hola {order.customer_name},\n\n'
             f'Tu pedido {order.order_number} ya fue despachado.\n'
             f'{tracking_info}\n\n'
-            f'Recuerda que al recibir el pedido pagarás el saldo: ${order.balance_amount:,} COP.\n\n'
+            f'{text_reminder}\n\n'
             f'¡Pronto lo tendrás en tus manos!\n\n'
             f'Seguimiento de tu pedido:\n{tracking_url}'
         )
@@ -164,7 +176,7 @@ class NotificationService:
             paragraphs=[
                 f'Hola {order.customer_name}, tu pedido {order.order_number} ya fue despachado.',
                 (
-                    'Recuerda que al recibir el pedido pagarás el saldo restante directamente al mensajero.'
+                    html_reminder
                     if order.tracking_number else
                     'La guía estará disponible muy pronto. Te avisaremos en cuanto tengamos el número.'
                 ),
@@ -221,14 +233,17 @@ class NotificationService:
         admin_email = getattr(settings, 'ADMIN_EMAIL', '')
         if not admin_email:
             return False
+        payment_label, payment_amount = _payment_summary(order, deposit_label='Abono')
+        # `total_amount` is only the products: what was paid plus the balance also holds shipping and discount.
+        order_total = _money(order.amount_paid_now + order.balance_amount)
         subject = f'Nuevo pedido Peluchelandia — {order.order_number}'
         body = (
             f'Nuevo pedido recibido:\n\n'
             f'Número: {order.order_number}\n'
             f'Cliente: {order.customer_name} ({order.customer_email})\n'
             f'Ciudad: {order.city}, {order.department}\n'
-            f'Total: ${order.total_amount:,} COP\n'
-            f'Abono: ${order.deposit_amount:,} COP\n\n'
+            f'Total: {order_total}\n'
+            f'{payment_label}: {payment_amount}\n\n'
             f'Ingresa al panel para ver el detalle y comenzar producción.'
         )
         frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:3000')
@@ -242,8 +257,8 @@ class NotificationService:
                 {'label': 'Número', 'value': order.order_number},
                 {'label': 'Cliente', 'value': f'{order.customer_name} · {order.customer_email}'},
                 {'label': 'Ciudad', 'value': f'{order.city}, {order.department}'},
-                {'label': 'Total', 'value': _money(order.total_amount)},
-                {'label': 'Abono', 'value': _money(order.deposit_amount)},
+                {'label': 'Total', 'value': order_total},
+                {'label': payment_label, 'value': payment_amount},
             ],
             cta={'text': 'Abrir panel', 'url': f'{frontend_url}/backoffice/pedidos'},
             preheader=f'Nuevo pedido {order.order_number} listo para producción.',
