@@ -369,7 +369,7 @@
         "shared"
       ],
       "priority": "P1",
-      "description": "End-to-end: home → catalog → product detail → add to cart → checkout → fill form → submit enabled",
+      "description": "Inicio → catálogo → detalle → agregar → carrito → checkout: el producto elegido permanece en ambas pantallas y completar los campos obligatorios y términos habilita el envío, sin ejecutar el pago.",
       "expectedSpecs": 1,
       "outcomes": [
         "success"
