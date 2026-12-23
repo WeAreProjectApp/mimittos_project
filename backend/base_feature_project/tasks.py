@@ -11,6 +11,7 @@ Tasks:
 - send_order_shipped_email: Email al cliente al despachar
 - send_new_order_admin_alert: Email a Jimmy con nuevo pedido
 - check_unattended_orders: Alerta pedidos sin atender >24h
+- send_paid_orders_reminder: Email diario a la tienda con pedidos pagados sin empezar >24h (1:00 PM UTC)
 - cleanup_unused_media_files: Limpia archivos de personalización sin usar >48h
 """
 
@@ -274,6 +275,26 @@ def check_unattended_orders():
             count,
             list(unattended.values_list('order_number', flat=True)[:10]),
         )
+
+
+@db_periodic_task(crontab(hour='13', minute='0'))
+def send_paid_orders_reminder():
+    """
+    Daily at 13:00 UTC (8:00 AM in Bogotá): email the shop the paid orders nobody started in >24h.
+    """
+    from django.db.models import Min, Q
+    from django.db.models.functions import Coalesce
+
+    from base_feature_app.models import Order
+    from base_feature_app.services.notification_service import NotificationService
+    paid = Order.Status.PAYMENT_CONFIRMED
+    waiting = Order.objects.filter(status=paid).annotate(
+        # An order set as paid by hand in the Django admin has no history: it counts from its creation.
+        paid_at=Coalesce(
+            Min('status_history__changed_at', filter=Q(status_history__new_status=paid)), 'created_at',
+        ),
+    ).filter(paid_at__lt=timezone.now() - timedelta(hours=24)).order_by('paid_at', 'pk')
+    NotificationService.notify_paid_orders_waiting(waiting)
 
 
 @db_periodic_task(crontab(hour='8', minute='45'))

@@ -211,6 +211,60 @@ class NotificationService:
             logger.error('Error sending welcome credentials: %s', exc)
             return False
 
+    PAID_ORDERS_LISTED = 20
+
+    @staticmethod
+    def notify_paid_orders_waiting(orders) -> bool:
+        """Remind the shop of the paid orders nobody has started. `orders` is a queryset with `paid_at`."""
+        total = orders.count()
+        if not total:
+            return False
+        admin_email = getattr(settings, 'ADMIN_EMAIL', '')
+        if not admin_email:
+            logger.error('%d paid order(s) are waiting and nobody was told: ADMIN_EMAIL is not set.', total)
+            return False
+
+        now = timezone.now()
+        details = []
+        for order in orders[:NotificationService.PAID_ORDERS_LISTED]:
+            days = (now - order.paid_at).days
+            details.append({
+                'label': order.order_number,
+                'value': f'{order.customer_name} · {order.city} · pagado hace {days} {"día" if days == 1 else "días"}',
+            })
+        paragraphs = ['Están pagados hace más de 24 horas y siguen en «Pago confirmado».']
+        if total > len(details):
+            paragraphs.append(
+                f'Estos son los {len(details)} que llevan más tiempo; en el panel hay {total - len(details)} más.'
+            )
+        next_step = (
+            'Cuando empieces uno, pásalo a «En producción» en el panel: sale de esta lista '
+            'y quien lo compró recibe su aviso.'
+        )
+        frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:3000')
+        panel_url = f'{frontend_url}/backoffice/pedidos'
+        subject = f'Pedidos pagados sin empezar: {total}'
+        body = '\n\n'.join([
+            *paragraphs,
+            '\n'.join(f'- {row["label"]} · {row["value"]}' for row in details),
+            next_step,
+            f'Panel: {panel_url}',
+        ])
+        html = render_email_html(
+            heading=subject,
+            paragraphs=paragraphs,
+            details=details,
+            cta={'text': 'Abrir panel', 'url': panel_url},
+            footer_note=next_step,
+            subject=subject,
+        )
+        try:
+            send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [admin_email], html_message=html)
+            return True
+        except Exception as exc:
+            logger.error('paid orders reminder could not be sent (error_type=%s)', type(exc).__name__)
+            return False
+
     @staticmethod
     def notify_new_order_admin(order: Order) -> bool:
         admin_email = getattr(settings, 'ADMIN_EMAIL', '')
