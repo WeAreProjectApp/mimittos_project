@@ -236,11 +236,15 @@ test(
     await openDashboard(page)
     await applyAprilRange(page)
 
-    const dialogPromise = page.waitForEvent('dialog')
+    // The browser warning stops the page, and can open before the click ends: whoever closes it has to be ready by then.
+    let warning = ''
+    page.once('dialog', (dialog) => {
+      warning = dialog.message()
+      return dialog.accept()
+    })
     await page.getByRole('button', { name: '↓ CSV' }).click()
-    const dialog = await dialogPromise
-    expect(dialog.message()).toBe('No se pudo exportar el reporte.')
-    await dialog.accept()
+
+    await expect.poll(() => warning).toBe('No se pudo exportar el reporte.')
     await expect(page.getByRole('button', { name: '↓ CSV' })).toBeEnabled()
   },
 )
