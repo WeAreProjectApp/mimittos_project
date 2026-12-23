@@ -410,6 +410,10 @@ ADMIN_EMAIL = config('ADMIN_EMAIL', default='')
 # ---------------------------------------------------------------------------
 # Matches nginx client_max_body_size (15M): phone JPEGs of 24-48 MP can exceed
 # 5 MB, and the server re-encodes every image to at most IMAGE_MAX_KB anyway.
-MAX_UPLOAD_IMAGE_MB = config('MAX_UPLOAD_IMAGE_MB', default=15, cast=int)
-MAX_UPLOAD_AUDIO_MB = config('MAX_UPLOAD_AUDIO_MB', default=10, cast=int)
+# It is also a minimum: a smaller value in an older environment file would win over
+# the default. Drop max() once the production file says 15.
+MAX_UPLOAD_IMAGE_MB = max(15, config('MAX_UPLOAD_IMAGE_MB', default=15, cast=int))
+# The store page accepts audio files of up to 10 MB, so 10 is a minimum for the same
+# reason. Drop max() once the production file says 10.
+MAX_UPLOAD_AUDIO_MB = max(10, config('MAX_UPLOAD_AUDIO_MB', default=10, cast=int))
 DATA_UPLOAD_MAX_MEMORY_SIZE = max(MAX_UPLOAD_IMAGE_MB, MAX_UPLOAD_AUDIO_MB) * 1024 * 1024
