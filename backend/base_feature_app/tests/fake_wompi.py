@@ -40,6 +40,7 @@ class FakeWompi:
         self.loses_the_answer = False
         self.is_silent = False
         self.questions = 0
+        self.on_question = lambda: None
 
     def add(self, charge_id, reference, status='PENDING', method='NEQUI'):
         """Keep a charge, as if somebody had asked for it before."""
@@ -64,6 +65,7 @@ class FakeWompi:
     def get(self, url, params=None, **_options):
         """Give one charge by its id, or all the ones of a reference."""
         self.questions += 1
+        self.on_question()
         if self.is_silent:
             raise requests.ConnectTimeout('too slow')
         if params:

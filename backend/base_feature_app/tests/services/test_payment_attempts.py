@@ -1,5 +1,6 @@
 """Several tries to pay one order: each with its own reference, and never two that can go through."""
 
+from datetime import datetime
 from unittest.mock import patch
 
 import pytest
@@ -90,6 +91,17 @@ def test_a_bank_payment_without_an_address_lets_the_buyer_use_another_method(pay
     assert wompi.references() == [_REFERENCE, f'{_REFERENCE}-2']
 
 
+def test_a_slow_wompi_does_not_leave_a_bank_payment_half_done(payment, wompi):
+    """Catches: a request cut by the server, at 30 seconds, before closing a try whose buyer never got the address of the bank."""
+    with freeze_time('2026-12-23 15:00:00') as clock:
+        wompi.on_question = lambda: clock.tick(4)
+
+        assert pay(payment, 'PSE')['status'] == 'ERROR'
+
+        assert clock() < datetime(2026, 12, 23, 15, 0, 26)
+    assert outcome(payment)[1] == [('charge-1', 'error')]
+
+
 # ---------------------------------------------------------------------------
 # Never two charges that can go through
 # ---------------------------------------------------------------------------
@@ -163,12 +175,13 @@ def test_a_reference_that_wompi_already_knows_is_not_taken_for_a_refusal(payment
     assert _refusal(payment) == RESULT_UNKNOWN
 
 
-def test_an_order_from_before_with_a_charge_is_sent_to_the_cart(payment, wompi):
-    """Catches: one more charge for an order whose earlier ones shared a reference and were not kept."""
-    WompiTransaction.objects.filter(pk=payment.pk).update(wompi_id='charge-1', status='declined')
-    wompi.add('charge-1', _REFERENCE, 'DECLINED')
+@pytest.mark.parametrize(('status', 'text'), [('DECLINED', NOT_PAYABLE), ('PENDING', PAYMENT_IN_PROGRESS)])
+def test_an_order_from_before_with_a_charge_takes_no_other(payment, wompi, status, text):
+    """Catches: one more charge for an order from before, or a buyer sent to buy again while the first charge is open."""
+    WompiTransaction.objects.filter(pk=payment.pk).update(wompi_id='charge-1')
+    wompi.add('charge-1', _REFERENCE, status)
 
-    assert _refusal(payment) == NOT_PAYABLE
+    assert _refusal(payment) == text
 
     assert wompi.references() == [_REFERENCE]
 
@@ -178,6 +191,8 @@ def test_an_order_from_before_with_a_charge_is_sent_to_the_cart(payment, wompi):
     pytest.param(wompi_answer(b'<html>Maintenance</html>'), id='a-page-instead-of-data'),
     pytest.param(wompi_answer({'data': {'id': 'charge-1'}}), id='another-shape'),
     pytest.param(wompi_answer({'error': {'type': 'NOT_FOUND_ERROR'}}, 404), id='not-found'),
+    pytest.param(wompi_answer({'data': [{'id': 'charge-1', 'status': 'PENDING'}]}), id='charges-that-do-not-say-whose'),
+    pytest.param(wompi_answer({'data': ['charge-1']}), id='a-list-of-something-else'),
 ])
 def test_a_strange_answer_is_not_taken_for_an_empty_list(answer):
     """Catches: "there is no charge" read from an error page, which would let a second one start."""
@@ -223,13 +238,13 @@ def test_an_earlier_try_approved_late_pays_the_order_and_tells_the_shop(
 
 @override_settings(ADMIN_EMAIL='shop@example.com')
 def test_two_approvals_of_one_order_confirm_it_once(payment, wompi, mailoutbox, django_capture_on_commit_callbacks):
-    """Catches: a buyer charged twice without anybody knowing, or an order confirmed twice."""
+    """Catches: a buyer charged twice without anybody knowing, an order confirmed twice, or the same alert again and again."""
     pay(payment, 'PSE')
     pay(payment, 'NEQUI')
 
     with django_capture_on_commit_callbacks(execute=True):
-        wompi.tells('charge-2', 'APPROVED')
-        wompi.tells('charge-1', 'APPROVED')
+        for charge_id in ('charge-2', 'charge-1', 'charge-1'):  # Wompi repeats its events
+            wompi.tells(charge_id, 'APPROVED')
 
     assert outcome(payment) == (
         ('charge-2', 'approved', Order.Status.PAYMENT_CONFIRMED),
