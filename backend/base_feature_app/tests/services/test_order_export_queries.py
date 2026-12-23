@@ -196,12 +196,36 @@ def test_export_orders_csv_neutralizes_text_formulas(dangerous_text):
 def test_export_orders_csv_preserves_numeric_cells():
     """Formula defenses do not convert amounts or quantities to escaped text."""
     order = _create_orders_with_items(1)[0]
-    Order.objects.filter(pk=order.pk).update(customer_name='=1+1', balance_amount=0)
+    Order.objects.filter(pk=order.pk).update(customer_name='=1+1', deposit_amount=10000, balance_amount=0)
 
     exported = AnalyticsService.export_orders_csv(date(2000, 1, 1), date(2100, 1, 1))
 
     row = _csv_rows(exported)[1]
-    assert (row[7], row[8], row[9], row[15], row[16]) == ('10000', '5000', '0', '1', '10000')
+    assert (row[7], row[8], row[9], row[15], row[16]) == ('10000', '10000', '0', '1', '10000')
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('amounts', 'exported_amounts'), [
+    pytest.param(
+        {'payment_mode': Order.PaymentMode.DEPOSIT, 'amount_paid_now': 5000, 'balance_amount': 6500},
+        ['11500', '5000', '6500'], id='deposit-with-shipping',
+    ),
+    pytest.param(
+        {'payment_mode': Order.PaymentMode.FULL, 'amount_paid_now': 10500, 'balance_amount': 0},
+        ['10500', '10500', '0'], id='full-payment-with-shipping-and-discount',
+    ),
+    pytest.param({'amount_paid_now': 0}, ['10000', '5000', '5000'], id='order-older-than-the-paid-amount'),
+])
+def test_export_orders_csv_amounts_add_up(amounts, exported_amounts):
+    """What was paid online plus the balance is the total of the order."""
+    order = _create_orders_with_items(1)[0]
+    Order.objects.filter(pk=order.pk).update(**amounts)
+
+    rows = _csv_rows(AnalyticsService.export_orders_csv(date(2000, 1, 1), date(2100, 1, 1)))
+
+    # Bug it catches: a full payment exported as half of the order.
+    assert rows[0][7:10] == ['Total', 'Pagado en línea', 'Saldo']
+    assert rows[1][7:10] == exported_amounts
 
 
 @pytest.mark.django_db

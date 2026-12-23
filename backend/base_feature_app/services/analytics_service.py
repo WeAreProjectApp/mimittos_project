@@ -11,6 +11,13 @@ from base_feature_app.models import Order, OrderItem, PageView, Peluch
 
 EXPORT_ORDER_CHUNK_SIZE = 100
 
+# What the customer paid online for an order: everything, or the deposit. The orders from before
+# `amount_paid_now` existed hold 0 there, and all of them are deposits.
+PAID_ONLINE = Case(
+    When(payment_mode=Order.PaymentMode.FULL, then='amount_paid_now'),
+    default='deposit_amount',
+)
+
 
 def _csv_safe_cell(value):
     """Keep untrusted text from becoming a formula when opening an export."""
@@ -32,7 +39,7 @@ class AnalyticsService:
         kpis = Order.objects.aggregate(
             new_orders=Count('pk', filter=Q(created_at__date=for_date)),
             confirmed_deposits=Sum(
-                'deposit_amount',
+                PAID_ONLINE,
                 filter=Q(
                     status__in=[
                         Order.Status.PAYMENT_CONFIRMED,
@@ -72,7 +79,7 @@ class AnalyticsService:
                 count=Count('id'),
                 revenue=Sum(
                     Case(
-                        When(status__in=confirmed_statuses, then='deposit_amount'),
+                        When(status__in=confirmed_statuses, then=PAID_ONLINE),
                         default=0,
                         output_field=DecimalField(),
                     )
@@ -167,7 +174,7 @@ class AnalyticsService:
         orders = Order.objects.filter(
             created_at__date__gte=date_from,
             created_at__date__lte=date_to,
-        ).prefetch_related(
+        ).annotate(paid_online=PAID_ONLINE).prefetch_related(
             Prefetch(
                 'items',
                 queryset=OrderItem.objects.select_related('peluch', 'size', 'color'),
@@ -179,7 +186,7 @@ class AnalyticsService:
 
         writer.writerow([
             'Número pedido', 'Fecha', 'Cliente', 'Email', 'Ciudad', 'Departamento',
-            'Estado', 'Total', 'Abono', 'Saldo', 'Guía', 'Transportadora',
+            'Estado', 'Total', 'Pagado en línea', 'Saldo', 'Guía', 'Transportadora',
             'Peluche', 'Tamaño', 'Color', 'Cantidad', 'Precio unitario',
         ])
 
@@ -193,8 +200,8 @@ class AnalyticsService:
                     order.city,
                     order.department,
                     order.get_status_display(),
-                    order.total_amount,
-                    order.deposit_amount,
+                    order.paid_online + order.balance_amount,  # `total_amount` is only the products.
+                    order.paid_online,
                     order.balance_amount,
                     order.tracking_number,
                     order.shipping_carrier,

@@ -160,6 +160,26 @@ def test_get_kpis_sums_deposits_for_each_eligible_status(eligible_status):
 
 @pytest.mark.django_db
 @freeze_time('2026-04-22 12:00:00')
+@pytest.mark.parametrize(('amounts', 'income'), [
+    pytest.param({'payment_mode': Order.PaymentMode.FULL, 'amount_paid_now': 55000}, 55000, id='full-payment'),
+    pytest.param({'payment_mode': Order.PaymentMode.DEPOSIT, 'amount_paid_now': 30000}, 30000, id='deposit'),
+    pytest.param({'amount_paid_now': 0}, 30000, id='order-older-than-the-paid-amount'),
+])
+def test_panel_income_is_what_the_customer_paid_online(amounts, income):
+    """An order paid in full counts whole, and an old one never counts as zero."""
+    _make_order(status=Order.Status.PAYMENT_CONFIRMED, deposit=30000, **amounts)
+
+    kpis = AnalyticsService.get_kpis(for_date=date(2026, 4, 22))
+    dashboard = AnalyticsService.get_dashboard_data(date(2026, 4, 1), date(2026, 4, 30))
+
+    # Bug it catches: a panel that shows less money than what came in.
+    assert kpis['confirmed_deposits'] == income
+    assert dashboard['confirmed_revenue'] == income
+    assert dashboard['daily_orders'] == [{'date': '22/04', 'orders': 1, 'revenue': income}]
+
+
+@pytest.mark.django_db
+@freeze_time('2026-04-22 12:00:00')
 def test_get_kpis_counts_in_production_orders():
     """Falla si los pedidos en producción dejan de contarse globalmente."""
     _make_order(status=Order.Status.IN_PRODUCTION, deposit=20000)
