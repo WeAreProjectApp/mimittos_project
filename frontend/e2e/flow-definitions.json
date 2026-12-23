@@ -342,10 +342,11 @@
         "shared"
       ],
       "priority": "P1",
-      "description": "Submit button is disabled when checkout form is empty",
+      "description": "El checkout deshabilita el envío con carrito vacío; un rechazo de cantidad, producto, talla o color identifica la línea afectada, conserva el carrito y permite corregirla antes de reintentar.",
       "expectedSpecs": 1,
       "outcomes": [
-        "display"
+        "display",
+        "error"
       ]
     },
     "checkout-form-fill": {
