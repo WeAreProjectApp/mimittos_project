@@ -823,6 +823,19 @@
         "display"
       ]
     },
+    "contact-form-whatsapp": {
+      "name": "Write to the store from the contact form",
+      "module": "public",
+      "roles": [
+        "shared"
+      ],
+      "priority": "P2",
+      "description": "Visitor fills the form on /contact and presses 'Enviar por WhatsApp'; the store's WhatsApp chat opens in a new tab with the name, email, subject and message already written",
+      "expectedSpecs": 1,
+      "outcomes": [
+        "success"
+      ]
+    },
     "about-page-display": {
       "name": "About page display",
       "module": "public",
