@@ -53,6 +53,33 @@ test.describe('Authentication', () => {
     await expect(page).toHaveURL(/.*sign-in/);
   });
 
+  // Bug caught: someone who typed the right password is told that it is wrong, when what failed is the captcha.
+  test('should blame the captcha when the server rejects it on sign-in', { tag: [...AUTH_LOGIN_INVALID, '@outcome:failure'] }, async ({ page }) => {
+    // The captcha key does not load, so the form is sent without a captcha.
+    await page.route('**/api/google-captcha/site-key/', (route) =>
+      route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({}) })
+    );
+    await page.route('**/sign_in/', (route) =>
+      route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ captcha_token: ['La verificación reCAPTCHA falló.'] }),
+      })
+    );
+
+    await page.goto('/sign-in');
+    await waitForPageLoad(page);
+
+    await page.locator('input[type="email"]').fill('ana@test.com');
+    await page.locator('input[type="password"]').fill('password123');
+    await page.locator('button[type="submit"]').click();
+
+    await expect(
+      page.getByText('No pudimos comprobar el captcha. Complétalo otra vez e intenta de nuevo. Si no aparece, recarga la página.')
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Correo o contraseña incorrectos')).toHaveCount(0);
+  });
+
   // Estos dos tests verifican el guard `useRequireAuth` de punta a punta: que la
   // ruta protegida NO se sirva a un visitante sin sesión. La lógica del hook ya
   // tiene su unit test (lib/hooks/__tests__/useRequireAuth.test.ts, que asserta
@@ -94,6 +121,37 @@ test.describe('Authentication', () => {
 
     await expect(page.getByText('Las contraseñas no coinciden')).toBeVisible();
     await expect(page).toHaveURL(/.*sign-up/);
+  });
+
+  // Bug caught: a sign-up that fails without saying that the captcha is the reason.
+  test('should blame the captcha when the server rejects it on sign-up', { tag: [...AUTH_SIGN_UP_FORM, '@outcome:failure'] }, async ({ page }) => {
+    // The captcha key does not load, so the form is sent without a captcha.
+    await page.route('**/api/google-captcha/site-key/', (route) =>
+      route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({}) })
+    );
+    await page.route('**/api/sign_up/', (route) =>
+      route.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({ captcha_token: ['La verificación reCAPTCHA falló.'] }),
+      })
+    );
+
+    await page.goto('/sign-up');
+    await waitForPageLoad(page);
+
+    await page.getByPlaceholder('Sofía').fill('Ana');
+    await page.getByPlaceholder('Martínez').fill('García');
+    await page.locator('input[type="email"]').fill('ana@test.com');
+    await page.getByPlaceholder('Mínimo 8 caracteres').fill('password123');
+    await page.getByPlaceholder('Repite la contraseña').fill('password123');
+    await page.getByTestId('signup-terms-toggle').click();
+    await page.getByRole('button', { name: /Crear mi cuenta/i }).click();
+
+    await expect(
+      page.getByText('No pudimos comprobar el captcha. Complétalo otra vez e intenta de nuevo. Si no aparece, recarga la página.')
+    ).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Error al crear la cuenta')).toHaveCount(0);
   });
 
   test('should navigate from sign-in to forgot password', { tag: [...AUTH_FORGOT_PASSWORD_FORM, '@outcome:display'] }, async ({ page }) => {
