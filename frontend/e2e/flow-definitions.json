@@ -235,7 +235,7 @@
         "shared"
       ],
       "priority": "P1",
-      "description": "User adds a product from detail page to cart; cart is not empty on checkout",
+      "description": "User adds a configured product from its detail page. Different personalization or quoted prices on the same product, size and color remain separate cart lines; identical configuration and quotation may accumulate quantity. Each line keeps its configuration through checkout, whose order payload excludes the local cart line identity.",
       "expectedSpecs": 1,
       "outcomes": [
         "success"
@@ -261,13 +261,10 @@
         "shared"
       ],
       "priority": "P2",
-      "description": "User updates the quantity input for a cart item",
+      "description": "User changes one cart line quantity with the increment/decrement buttons; the minimum is one and the subtotal reflects the exact quantities. A sibling with the same product, size and color keeps its quantity and personalization. Removal uses its separate control.",
       "expectedSpecs": 1,
       "outcomes": [
         "success"
-      ],
-      "knownGaps": [
-        "Both existing CART_UPDATE_QTY tests target markup that does not exist in frontend/app/cart/page.tsx: test 1 ('should update peluch quantity in cart', frontend/e2e/app/cart.spec.ts:53-82) looks for `input[type=\"number\"]` — the cart page has no such input, only a +/- button pair with a plain <span>{item.quantity}</span> (page.tsx:203-206) — so the guarded `if (isVisible())` block never runs and the test does nothing beyond navigation. Test 2 ('...decremented to zero', cart.spec.ts:169-204) looks for `[data-testid=\"cart-item\"]`, which was never present in this file in any commit (git log -S confirms). Neither test has ever exercised updateQuantity()."
       ]
     },
     "cart-remove": {
@@ -277,7 +274,7 @@
         "shared"
       ],
       "priority": "P2",
-      "description": "User removes a product from cart and sees empty cart message",
+      "description": "User removes the selected cart line with Eliminar. Other lines remain unchanged, including differently personalized siblings with the same product, size and color; removing the last line shows the empty cart message.",
       "expectedSpecs": 1,
       "outcomes": [
         "success"
@@ -303,7 +300,7 @@
         "shared"
       ],
       "priority": "P2",
-      "description": "Cart items survive a full page reload",
+      "description": "Cart lines retain their personalization, quantities and stable local identities across repeated page reloads. Successful hydration normalizes legacy version-0 storage without merging or dropping valid lines; storage remains under cart at version 0.",
       "expectedSpecs": 1,
       "outcomes": [
         "display"
@@ -1399,7 +1396,7 @@
         "shared"
       ],
       "priority": "P1",
-      "description": "When order creation rejects a huella or audio reference without uploader identity or signed upload capability, checkout identifies the affected line, keeps the cart intact, and links to personalization recovery. Reupload changes the file while preserving product, size, color and quantity.",
+      "description": "When order creation rejects a huella or audio reference, checkout identifies the affected line, preserves the cart and links to personalization recovery by its stable local identity. Reupload changes only that line personalization while preserving product, size, color and quantity, including siblings sharing the same variant. Upload failure remains visible and preserves both lines; the local identity is excluded from the order payload.",
       "expectedSpecs": 1,
       "outcomes": [
         "display",
