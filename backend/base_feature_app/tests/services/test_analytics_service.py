@@ -90,6 +90,7 @@ def _make_pending_orders(count):
     return Order.objects.bulk_create(
         [
             Order(
+                order_number=f'MMT-KPI-{index}',
                 customer_email=f'kpi-{index}@example.com',
                 customer_name=f'KPI Client {index}',
                 address='Calle A',
@@ -112,8 +113,10 @@ def _get_kpis_with_query_count(for_date):
 
 def _create_orders(count, **kwargs):
     """Create dashboard orders before measuring the service query budget."""
-    for _ in range(count):
-        _make_order(**kwargs)
+    # The model draws 4 characters at random, and 50 orders of one day do repeat a number now and then.
+    first = Order.objects.count()
+    for index in range(first, first + count):
+        _make_order(order_number=f'MMT-TEST-{index}', **kwargs)
 
 
 # ---------------------------------------------------------------------------
