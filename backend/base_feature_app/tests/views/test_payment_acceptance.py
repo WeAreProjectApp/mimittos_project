@@ -86,6 +86,22 @@ def test_the_shop_gets_one_email_when_the_payments_may_be_down(mock_ask, buyer, 
     assert 'el servidor no consiguió los permisos de Wompi para cobrar' in mailoutbox[0].body
 
 
+@pytest.mark.parametrize('queue_error', [None, ConnectionError('the queue is down')], ids=['queue-up', 'queue-down'])
+@patch('base_feature_project.tasks.send_payments_unavailable_alert')
+@patch(_ASK_WOMPI, return_value={})
+def test_the_buyer_does_not_wait_for_the_email(mock_ask, mock_alert, buyer, order, mailoutbox, settings, queue_error):
+    """Catches: a slow mail server, or a queue that is down, reaching whoever waits for the payment page."""
+    settings.ADMIN_EMAIL = 'shop@example.com'
+    mock_alert.side_effect = queue_error
+
+    response = buyer.get(_url(order))
+
+    assert response.status_code == 502
+    assert response.json()['detail'] == 'Wompi no responde en este momento. Intenta de nuevo en unos minutos.'
+    assert mock_alert.call_count == 1
+    assert mailoutbox == []
+
+
 @patch(_ASK_WOMPI, return_value=_TOKENS)
 def test_one_visitor_cannot_flood_wompi(mock_ask, buyer, order):
     """Catches: the shop used to flood Wompi, also by whoever writes another address before the real one."""

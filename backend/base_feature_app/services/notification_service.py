@@ -300,13 +300,27 @@ class NotificationService:
     PAYMENTS_UNAVAILABLE_PAUSE_SECONDS = 60 * 60
 
     @staticmethod
-    def notify_payments_unavailable() -> bool:
-        """Tell the shop that the payments may be down. Once an hour is enough for each server process."""
+    def notify_payments_unavailable() -> None:
+        """Queue a notice for the shop: the payments may be down. Once an hour is enough for each server process.
+
+        Somebody is waiting for the payment page, so neither a slow mail server nor a queue that is
+        down may reach them.
+        """
+        from base_feature_project import tasks
+
+        if not cache.add('payments-unavailable-told', True, NotificationService.PAYMENTS_UNAVAILABLE_PAUSE_SECONDS):
+            return
+        try:
+            tasks.send_payments_unavailable_alert()
+        except Exception as exc:
+            logger.error('payments unavailable notice could not be queued (error_type=%s)', type(exc).__name__)
+
+    @staticmethod
+    def send_payments_unavailable() -> bool:
+        """Tell the shop that the payments may be down."""
         admin_email = getattr(settings, 'ADMIN_EMAIL', '')
         if not admin_email:
             logger.error('The payments may be down and nobody was told: ADMIN_EMAIL is not set.')
-            return False
-        if not cache.add('payments-unavailable-told', True, NotificationService.PAYMENTS_UNAVAILABLE_PAUSE_SECONDS):
             return False
         subject = 'Puede que nadie esté pudiendo pagar en la tienda'
         paragraphs = [

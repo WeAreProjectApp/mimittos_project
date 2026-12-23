@@ -6,6 +6,8 @@ from unittest.mock import call, patch
 
 import pytest
 import requests
+from django.core.cache import cache
+from freezegun import freeze_time
 
 from base_feature_app.services.wompi_service import WompiService
 
@@ -52,10 +54,13 @@ _WRONG_ANSWERS = [
 
 @pytest.fixture(autouse=True)
 def wompi_settings(settings):
-    """Point the service to the sandbox with keys that exist nowhere."""
+    """Point the service to the sandbox with keys that exist nowhere, and forget the failures of the test before."""
     settings.WOMPI_API_URL = 'https://sandbox.wompi.co/v1'
     settings.WOMPI_PUBLIC_KEY = 'pub_test_shop'
     settings.WOMPI_PRIVATE_KEY = 'prv_test_shop'
+    cache.clear()
+    yield
+    cache.clear()
 
 
 @patch(_GET)
@@ -94,6 +99,23 @@ def test_nothing_is_returned_when_both_addresses_fail(mock_get, caplog, wrong_an
     assert 'WOMPI_MERCHANT_INFO_FAILED' in caplog.records[-1].getMessage()
     assert 'WOMPI_PUBLIC_KEY_REFUSED' not in caplog.text
     assert 'pub_test_shop' not in caplog.text
+
+
+@patch(_GET)
+def test_an_address_that_failed_is_left_alone_for_half_a_minute(mock_get, caplog):
+    """Catches: a Wompi that hangs holding a process of the shop on every visit, or never being asked again."""
+    caplog.set_level(logging.WARNING, logger=_SERVICE_LOGGER)
+    mock_get.side_effect = requests.Timeout('too slow')
+
+    with freeze_time('2026-12-23 15:00:00') as clock:
+        assert [WompiService.get_acceptance_tokens() for _visit in range(3)] == [{}, {}, {}]
+        assert mock_get.call_args_list == [_CURRENT_REQUEST, _PREVIOUS_REQUEST]
+        assert 'address=current error_type=Timeout' in caplog.text
+        assert 'address=previous error_type=Timeout' in caplog.text
+
+        clock.tick(31)
+        mock_get.side_effect = [_answer(_BOTH)]
+        assert WompiService.get_acceptance_tokens() == _TOKENS
 
 
 @pytest.mark.parametrize(('current_status', 'previous_status'), [(400, 401), (422, 422)], ids=['empty-key', 'wrong-key'])

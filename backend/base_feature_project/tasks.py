@@ -10,6 +10,7 @@ Tasks:
 - send_production_started_email: Email al cliente al iniciar producción
 - send_order_shipped_email: Email al cliente al despachar
 - send_new_order_admin_alert: Email a Jimmy con nuevo pedido
+- send_payments_unavailable_alert: Email a la tienda si quizá no se puede pagar
 - check_unattended_orders: Alerta pedidos sin atender >24h
 - cleanup_unused_media_files: Limpia archivos de personalización sin usar >48h
 """
@@ -254,6 +255,12 @@ def send_new_order_admin_alert(order_id: int):
         NotificationService.notify_new_order_admin(order)
     except Order.DoesNotExist:
         order_logger.warning('Order %s not found for admin alert.', order_id)
+
+
+@db_task()
+def send_payments_unavailable_alert():
+    from base_feature_app.services.notification_service import NotificationService
+    NotificationService.send_payments_unavailable()
 
 
 @db_periodic_task(crontab(hour='*', minute='0'))
