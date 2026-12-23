@@ -13,6 +13,7 @@ Tasks:
 - send_payments_unavailable_alert: Email a la tienda si quizá no se puede pagar
 - check_unattended_orders: Alerta pedidos sin atender >24h
 - cleanup_unused_media_files: Limpia archivos de personalización sin usar >48h
+- reconcile_pending_payments: Cada día concilia con Wompi los pedidos sin pagar
 """
 
 import logging
@@ -331,10 +332,11 @@ def reconcile_pending_payments():
 
     Rules:
     - Only evaluates transactions with created_at > 1h ago (no fresh ones).
-    - If Wompi reports APPROVED → confirm payment.
-    - If Wompi reports DECLINED/VOIDED/ERROR → cancel the order.
-    - If order has been PENDING_PAYMENT for >24h with no terminal Wompi
-      status → cancel as ABANDONED.
+    - Asks about every attempt that Wompi can still approve, not only the last.
+    - If Wompi reports any of them APPROVED → confirm payment.
+    - If Wompi reports the last one DECLINED/VOIDED/ERROR → cancel the order.
+    - If the last try is >24h old and Wompi gave no terminal status → cancel
+      as ABANDONED. If Wompi does not answer, the next run asks again.
     """
     from base_feature_app.models import Order, WompiTransaction
     from base_feature_app.services.wompi_service import WompiService
@@ -350,50 +352,33 @@ def reconcile_pending_payments():
     cancelled_decline = 0
     confirmed = 0
     cancelled_stale = 0
+    unanswered = 0
 
     for tx in txs:
-        order = tx.order
+        answered = WompiService.refresh_attempts(tx, cancel_failed=True)
+        tx = WompiTransaction.objects.select_related('order').get(pk=tx.pk)
 
-        if not tx.wompi_id:
-            if tx.created_at < cutoff_stale:
+        if tx.order.status == Order.Status.PAYMENT_CONFIRMED:
+            confirmed += 1
+        elif tx.order.status == Order.Status.CANCELLED:
+            cancelled_decline += 1
+        elif not answered:
+            unanswered += 1
+        else:
+            last_attempt = tx.attempts.first()
+            last_try = last_attempt.created_at if last_attempt else tx.created_at
+            if last_try < cutoff_stale:
                 cancelled = WompiService.cancel_abandoned_order(
-                    tx.reference, without_provider_id=True,
-                    notes='Pago abandonado: sin transacción Wompi tras 24h.',
+                    tx.reference, without_provider_id=not tx.wompi_id, expected_provider_id=tx.wompi_id or None,
+                    notes=(
+                        'Pago abandonado: PENDING en Wompi tras 24h.' if tx.wompi_id
+                        else 'Pago abandonado: sin transacción Wompi tras 24h.'
+                    ),
                 )
                 cancelled_stale += int(cancelled)
-            continue
 
-        wompi_data = WompiService.fetch_transaction(tx.wompi_id)
-        if not wompi_data:
-            continue
-
-        wompi_status_raw = (wompi_data.get('status') or '').upper()
-        status_map = {
-            'APPROVED': WompiTransaction.Status.APPROVED,
-            'DECLINED': WompiTransaction.Status.DECLINED,
-            'VOIDED': WompiTransaction.Status.VOIDED,
-            'ERROR': WompiTransaction.Status.ERROR,
-        }
-        new_status = status_map.get(wompi_status_raw)
-
-        if new_status:
-            tx = WompiService.apply_transaction_data(
-                tx.reference, wompi_data, cancel_failed=True,
-                notes=f'Pago Wompi {wompi_status_raw}: {wompi_data.get("status_message") or "sin detalle"}',
-            )
-            if tx.order.status == Order.Status.PAYMENT_CONFIRMED:
-                confirmed += 1
-            elif tx.order.status == Order.Status.CANCELLED:
-                cancelled_decline += 1
-        elif tx.created_at < cutoff_stale and wompi_status_raw == 'PENDING':
-            cancelled = WompiService.cancel_abandoned_order(
-                tx.reference, expected_provider_id=tx.wompi_id,
-                notes='Pago abandonado: PENDING en Wompi tras 24h.',
-            )
-            cancelled_stale += int(cancelled)
-
-    if confirmed or cancelled_decline or cancelled_stale:
+    if confirmed or cancelled_decline or cancelled_stale or unanswered:
         order_logger.info(
-            'reconcile_pending_payments: confirmed=%s cancelled_decline=%s cancelled_stale=%s',
-            confirmed, cancelled_decline, cancelled_stale,
+            'reconcile_pending_payments: confirmed=%s cancelled_decline=%s cancelled_stale=%s unanswered=%s',
+            confirmed, cancelled_decline, cancelled_stale, unanswered,
         )

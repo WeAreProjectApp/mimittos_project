@@ -16,6 +16,7 @@ from .order_access_challenge import OrderAccessChallenge
 from .order_item import OrderItem
 from .order_status_history import OrderStatusHistory
 from .wompi_transaction import WompiTransaction
+from .payment_attempt import PaymentAttempt
 from .review import Review
 from .site_content import SiteContent
 from .page_view import PageView

@@ -18,6 +18,7 @@ from rest_framework.test import APIClient
 
 from base_feature_app.models import Order, OrderStatusHistory, WompiTransaction
 from base_feature_app.services.order_access_service import OrderAccessService
+from base_feature_app.services.wompi_service import PaymentRefused
 
 _PROCESS_URL = '/api/payment/process/'
 _WOMPI_CALL = 'base_feature_app.views.payment_views.WompiService.process_transaction'
@@ -177,6 +178,16 @@ def test_process_payment_502_uses_raw_text_when_body_is_not_json(mock_process, a
 
     assert response.status_code == 502
     assert response.data['wompi_detail'] == '<html>502 Bad Gateway</html>'
+
+
+@pytest.mark.django_db
+@patch(_WOMPI_CALL, side_effect=PaymentRefused('Ya hay un pago en curso para este pedido.'))
+def test_process_payment_says_why_another_charge_cannot_start(mock_process, api_client, wompi_tx):
+    """Catches: a buyer with a payment in progress who reads that something failed and tries again."""
+    response = api_client.post(_PROCESS_URL, _card_payload(wompi_tx.order.order_number), format='json')
+
+    assert response.status_code == 409
+    assert response.data == {'detail': 'Ya hay un pago en curso para este pedido.'}
 
 
 # ---------------------------------------------------------------------------
