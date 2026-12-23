@@ -73,10 +73,9 @@ async function installAccessBoundary(page: Page, path: 'tracking' | 'payment' | 
   })
   if (path === 'payment') {
     await page.route('**/api/payment/pse-banks/', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '[]' }))
-    await page.route('https://sandbox.wompi.co/**/merchants/**', (route) => {
-      expect(route.request().headers()['x-order-access']).toBeUndefined()
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { presigned_acceptance: { acceptance_token: 'acceptance', permalink: 'https://example.test/terms' }, presigned_personal_data_auth: { acceptance_token: 'personal' } } }) })
-    })
+    await page.route(`**/api/payment/acceptance/${ORDER}/`, (route) => isAccessHeader(route)
+      ? route.fulfill({ json: { acceptance_token: 'acceptance', acceptance_permalink: 'https://example.test/terms', personal_auth_token: 'personal' } })
+      : route.fulfill({ status: 403, json: { code: 'order_access_required' } }))
   }
   if (path === 'confirmed') {
     await page.route(`**/api/payment/check/${ORDER}/`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'approved', order_status: 'payment_confirmed', synced: true, wompi_status_message: '', payment_method_type: 'CARD', amount_in_cents: 50000 }) }))
@@ -187,7 +186,7 @@ test('keeps both lines recoverable after a media upload failure @flow:checkout-p
 
 const accessRecoveryCases = [
   { path: 'tracking' as const, beforeVerify: (_page: Page) => null, expected: async (page: Page, _merchant: Promise<import('@playwright/test').Request> | null) => expect(page.getByText('Pedido recibido')).toHaveText('Pedido recibido') },
-  { path: 'payment' as const, beforeVerify: (page: Page) => page.waitForRequest((request) => new URL(request.url()).hostname === 'sandbox.wompi.co' && request.url().includes('/merchants/')), expected: async (page: Page, merchant: Promise<import('@playwright/test').Request> | null) => { await expect(page.getByRole('heading', { name: '¿Cómo quieres pagar?' })).toHaveText('¿Cómo quieres pagar?'); const request = await merchant!; expect(new URL(request.url()).hostname).toBe('sandbox.wompi.co'); expect(request.headers()['x-order-access']).toBeUndefined() } },
+  { path: 'payment' as const, beforeVerify: (page: Page) => page.waitForRequest((request) => request.url().includes(`/api/payment/acceptance/${ORDER}/`)), expected: async (page: Page, merchant: Promise<import('@playwright/test').Request> | null) => { await expect(page.getByRole('heading', { name: '¿Cómo quieres pagar?' })).toHaveText('¿Cómo quieres pagar?'); expect((await merchant!).headers()['x-order-access']).toBe(ACCESS_TOKEN) } },
   { path: 'confirmed' as const, beforeVerify: (_page: Page) => null, expected: async (page: Page, _merchant: Promise<import('@playwright/test').Request> | null) => expect(page.getByRole('heading', { name: '¡Pedido confirmado!' })).toHaveText('¡Pedido confirmado!') },
 ]
 

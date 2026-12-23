@@ -47,6 +47,7 @@ describe('paymentService', () => {
   })
 
   afterEach(() => {
+    jest.useRealTimers()
     forgetOrderAccess('ORD-001')
     forgetOrderAccess('ORD-PAYMENT')
   })
@@ -99,12 +100,18 @@ describe('paymentService', () => {
 
   it('does not send order access to Wompi', async () => {
     // Fails if an order capability leaks to the public payment provider.
+    const card = { number: '4111111111111111', cvc: '123', exp_month: '12', exp_year: '30', card_holder: 'ANA GARCIA' }
     const mockFetch = global.fetch as jest.Mock
-    mockFetch.mockResolvedValue({ json: jest.fn().mockResolvedValue({ data: {} }) })
+    mockFetch.mockResolvedValue({ ok: true, json: jest.fn().mockResolvedValue({ data: { id: 'tok_card_123' } }) })
+    storeOrderAccess('ORD-PAYMENT', orderGrant)
 
-    await paymentService.getAcceptanceTokens()
+    await paymentService.tokenizeCard(card)
 
-    expect(mockFetch).toHaveBeenCalledWith('https://sandbox.wompi.co/v1/merchants/pub_test_jest')
+    expect(mockFetch.mock.calls).toEqual([['https://sandbox.wompi.co/v1/tokens/cards', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer pub_test_jest', 'Content-Type': 'application/json' },
+      body: JSON.stringify(card),
+    }]])
   })
 
   describe('checkStatus', () => {
@@ -119,31 +126,72 @@ describe('paymentService', () => {
   })
 
   describe('getAcceptanceTokens', () => {
-    it('extracts acceptance tokens from Wompi merchant response', async () => {
+    it('asks the shop for them with the access to the order, and never Wompi', async () => {
+      // Fails if the page goes back to the address that Wompi is closing, or forgets who is asking.
+      const tokens = {
+        acceptance_token: 'tok-accept', acceptance_permalink: 'https://wompi.co/terms', personal_auth_token: 'tok-personal',
+      }
+      mockGet.mockResolvedValue({ data: tokens })
+      storeOrderAccess('ORD-001', orderGrant)
+
+      expect(await paymentService.getAcceptanceTokens('ORD-001')).toEqual(tokens)
+
+      expect(mockGet).toHaveBeenCalledWith('/payment/acceptance/ORD-001/', orderGrantConfig)
+      expect(global.fetch).not.toHaveBeenCalled()
+    })
+
+    it('asks the previous address with the key of the page when the shop cannot get them', async () => {
+      // Fails if a problem in the shop's server, such as a wrong key there, stops every sale.
       const mockFetch = global.fetch as jest.Mock
+      mockGet.mockRejectedValue({ response: { status: 502 } })
       mockFetch.mockResolvedValue({
         json: jest.fn().mockResolvedValue({
           data: {
-            presigned_acceptance: { acceptance_token: 'tok-accept', permalink: 'https://wompi.co/terms' },
-            presigned_personal_data_auth: { acceptance_token: 'tok-personal' },
+            presigned_acceptance: { acceptance_token: 'tok-previous', permalink: 'https://wompi.co/terms' },
+            presigned_personal_data_auth: { acceptance_token: 'tok-previous-personal' },
           },
         }),
       })
-      const result = await paymentService.getAcceptanceTokens()
-      expect(result.acceptance_token).toBe('tok-accept')
-      expect(result.acceptance_permalink).toBe('https://wompi.co/terms')
-      expect(result.personal_auth_token).toBe('tok-personal')
+      storeOrderAccess('ORD-001', orderGrant)
+
+      expect(await paymentService.getAcceptanceTokens('ORD-001')).toEqual({
+        acceptance_token: 'tok-previous',
+        acceptance_permalink: 'https://wompi.co/terms',
+        personal_auth_token: 'tok-previous-personal',
+      })
+
+      expect(mockFetch.mock.calls).toEqual([
+        ['https://sandbox.wompi.co/v1/merchants/pub_test_jest', { signal: expect.any(AbortSignal) }],
+      ])
     })
 
-    it('returns empty strings when Wompi response is missing presigned fields', async () => {
+    it('stops waiting after 8 seconds when the previous address never answers', async () => {
+      // Fails if a Wompi that hangs leaves the buyer looking at the loading sign.
+      jest.useFakeTimers()
       const mockFetch = global.fetch as jest.Mock
-      mockFetch.mockResolvedValue({
-        json: jest.fn().mockResolvedValue({ data: {} }),
-      })
-      const result = await paymentService.getAcceptanceTokens()
-      expect(result.acceptance_token).toBe('')
-      expect(result.acceptance_permalink).toBe('')
-      expect(result.personal_auth_token).toBe('')
+      mockGet.mockRejectedValue({ response: { status: 502 } })
+      mockFetch.mockImplementation((_url: string, { signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason))
+        }),
+      )
+
+      const failure = paymentService.getAcceptanceTokens('ORD-001').catch((error: Error) => error.name)
+      await jest.advanceTimersByTimeAsync(8000)
+
+      expect(await failure).toBe('TimeoutError')
+    })
+
+    it.each([
+      { does: 'refuses the key', answer: { error: { type: 'INPUT_VALIDATION_ERROR' } } },
+      { does: 'gives only one of the two', answer: { data: { presigned_acceptance: { acceptance_token: 'tok-previous' } } } },
+    ])('gives none when the previous address $does', async ({ answer }) => {
+      // Fails if the page takes half a permission for a whole one and lets the buyer try a charge.
+      const mockFetch = global.fetch as jest.Mock
+      mockGet.mockRejectedValue({ response: { status: 502 } })
+      mockFetch.mockResolvedValue({ json: jest.fn().mockResolvedValue(answer) })
+
+      await expect(paymentService.getAcceptanceTokens('ORD-001')).rejects.toThrow('Wompi no dio los 2 permisos para cobrar.')
     })
   })
 
@@ -283,7 +331,9 @@ describe('paymentService', () => {
       jest.resetModules()
 
       const { paymentService: freshService } = await import('../paymentService')
-      await expect(freshService.getAcceptanceTokens()).rejects.toThrow(/Wompi no está configurado/)
+      await expect(
+        freshService.tokenizeCard({ number: '4111111111111111', cvc: '123', exp_month: '12', exp_year: '30', card_holder: 'ANA' }),
+      ).rejects.toThrow(/Wompi no está configurado/)
 
       process.env.NEXT_PUBLIC_WOMPI_API_URL = prevUrl
       process.env.NEXT_PUBLIC_WOMPI_PUBLIC_KEY = prevKey

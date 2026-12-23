@@ -5,11 +5,19 @@ from functools import partial
 
 import requests
 from django.conf import settings
+from django.core.cache import cache
 from django.db import transaction
 
 from base_feature_app.models import WompiTransaction, Order
 
 logger = logging.getLogger(__name__)
+
+# Asked when the payment page opens, for each of the two addresses: a slow Wompi must not hold the shop.
+ACCEPTANCE_TIMEOUT_SECONDS = 3
+# Each of those waits holds one of the few server processes, so an address that failed is left alone for a while.
+ACCEPTANCE_PAUSE_SECONDS = 30
+# What Wompi answered on 2026-12-23 to an empty public key (400 and 401) and to a wrong one (422).
+PUBLIC_KEY_REFUSED_STATUSES = (400, 401, 422)
 
 
 def _normalize_phone_e164_co(raw: str) -> str:
@@ -345,6 +353,62 @@ class WompiService:
         except requests.RequestException as exc:
             logger.warning('fetch_transaction failed for %s: %s', wompi_id, exc)
             return {}
+
+    @staticmethod
+    def get_acceptance_tokens() -> dict:
+        """Ask Wompi for the two permissions that every charge carries: its terms and the personal data one.
+
+        The address with the key in the path is the previous one, and Wompi announced its end for
+        2026-10-31. It stays as the second try, so a problem with the current one does not stop the sales.
+        Browsers are not allowed to call the current one, so the payment page asks this server.
+
+        Both tries carry the public key of this server. If that key is the problem, both fail, and the
+        page asks the previous address with its own.
+        """
+        api_url, public_key = WompiService._api_url(), WompiService._public_key()
+        tokens = WompiService._request_acceptance(
+            'current', f'{api_url}/merchants/info', {'x-merchant-public-key': public_key},
+        )
+        if tokens:
+            return tokens
+        tokens = WompiService._request_acceptance('previous', f'{api_url}/merchants/{public_key}', {})
+        if tokens:
+            logger.warning('WOMPI_MERCHANT_INFO_FALLBACK: only the previous address gave the acceptance tokens')
+            return tokens
+        logger.error('WOMPI_MERCHANT_INFO_FAILED: no address gave the acceptance tokens to this server')
+        return {}
+
+    @staticmethod
+    def _request_acceptance(address: str, url: str, headers: dict) -> dict:
+        """Return both tokens or nothing: a charge needs the two of them.
+
+        `address` is the name for the log and the cache: the url can carry the key.
+        """
+        failed_lately = f'wompi-acceptance-failed-{address}'
+        if cache.get(failed_lately):
+            return {}
+        try:
+            resp = requests.get(url, headers=headers, timeout=ACCEPTANCE_TIMEOUT_SECONDS)
+            resp.raise_for_status()
+            data = resp.json()['data']
+            terms, personal_data = data['presigned_acceptance'], data['presigned_personal_data_auth']
+            tokens = {
+                'acceptance_token': terms['acceptance_token'],
+                'acceptance_permalink': terms.get('permalink') or '',
+                'personal_auth_token': personal_data['acceptance_token'],
+            }
+        except (requests.RequestException, KeyError, TypeError) as exc:
+            # KeyError and TypeError: it answered something else. The message can carry the key, so it is not logged.
+            status_code = getattr(getattr(exc, 'response', None), 'status_code', None)
+            logger.warning(
+                'Wompi acceptance request failed (address=%s error_type=%s status=%s)',
+                address, type(exc).__name__, status_code,
+            )
+            cache.set(failed_lately, True, ACCEPTANCE_PAUSE_SECONDS)
+            if status_code in PUBLIC_KEY_REFUSED_STATUSES:
+                logger.error('WOMPI_PUBLIC_KEY_REFUSED: check WOMPI_PUBLIC_KEY on this server, it is empty or wrong')
+            return {}
+        return tokens if tokens['acceptance_token'] and tokens['personal_auth_token'] else {}
 
     @staticmethod
     def get_pse_banks() -> list:

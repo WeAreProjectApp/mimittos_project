@@ -86,6 +86,22 @@ describe('PaymentPage', () => {
     expect(screen.queryByRole('option', { name: 'CE' })).not.toBeInTheDocument()
   })
 
+  it('says that it is not possible to pay yet, and sends no payment, when Wompi does not answer', async () => {
+    // Fails if the buyer is not told to wait, or if a charge goes out without its permissions.
+    const notice =
+      'Wompi no responde en este momento y todavía no se puede pagar. Tu pedido está guardado: espera unos minutos y recarga la página.'
+    mockGetAcceptanceTokens.mockRejectedValue({ response: { status: 502 } })
+    const user = userEvent.setup()
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+    expect(await screen.findByText(notice)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Nequi/i }))
+    await user.click(screen.getByRole('button', { name: /^Pagar/ }))
+
+    expect(screen.getByText(notice)).toBeInTheDocument()
+    expect(paymentService.processNequi).toHaveBeenCalledTimes(0)
+  })
+
   it('offers CC and CE as document types for a natural person in PSE', async () => {
     const user = userEvent.setup()
     render(<Suspense fallback={null}><PaymentPage /></Suspense>)

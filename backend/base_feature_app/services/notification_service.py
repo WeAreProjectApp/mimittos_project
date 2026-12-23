@@ -2,6 +2,7 @@ import logging
 from datetime import timedelta
 
 from django.conf import settings
+from django.core.cache import cache
 from django.core.mail import send_mail
 from django.utils import timezone
 
@@ -294,6 +295,47 @@ class NotificationService:
             return True
         except Exception as exc:
             logger.warning('payment review email delivery failed (error_type=%s)', type(exc).__name__)
+            return False
+
+    PAYMENTS_UNAVAILABLE_PAUSE_SECONDS = 60 * 60
+
+    @staticmethod
+    def notify_payments_unavailable() -> None:
+        """Queue a notice for the shop: the payments may be down. Once an hour is enough for each server process.
+
+        Somebody is waiting for the payment page, so neither a slow mail server nor a queue that is
+        down may reach them.
+        """
+        from base_feature_project import tasks
+
+        if not cache.add('payments-unavailable-told', True, NotificationService.PAYMENTS_UNAVAILABLE_PAUSE_SECONDS):
+            return
+        try:
+            tasks.send_payments_unavailable_alert()
+        except Exception as exc:
+            logger.error('payments unavailable notice could not be queued (error_type=%s)', type(exc).__name__)
+
+    @staticmethod
+    def send_payments_unavailable() -> bool:
+        """Tell the shop that the payments may be down."""
+        admin_email = getattr(settings, 'ADMIN_EMAIL', '')
+        if not admin_email:
+            logger.error('The payments may be down and nobody was told: ADMIN_EMAIL is not set.')
+            return False
+        subject = 'Puede que nadie esté pudiendo pagar en la tienda'
+        paragraphs = [
+            'Alguien abrió la página de pago y el servidor no consiguió los permisos de Wompi para cobrar. '
+            'La página los pide una vez más por su cuenta, así que puede que haya pagado igual. '
+            'Si no pudo, su pedido quedó guardado.',
+            'Si Wompi se recupera solo, no hay que hacer nada. Si este correo llega otra vez, '
+            'avísale a quien cuida el sitio.',
+        ]
+        html = render_email_html(heading=subject, paragraphs=paragraphs, subject=subject)
+        try:
+            send_mail(subject, '\n\n'.join(paragraphs), settings.DEFAULT_FROM_EMAIL, [admin_email], html_message=html)
+            return True
+        except Exception as exc:
+            logger.error('payments unavailable email could not be sent (error_type=%s)', type(exc).__name__)
             return False
 
     @staticmethod
