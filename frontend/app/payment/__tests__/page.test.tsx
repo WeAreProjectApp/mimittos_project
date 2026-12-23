@@ -98,6 +98,26 @@ describe('PaymentPage', () => {
     expect(screen.queryByRole('option', { name: 'NIT' })).not.toBeInTheDocument()
   })
 
+  it.each([
+    { failure: 'an empty list', answer: () => Promise.resolve([]) },
+    { failure: 'a lost connection', answer: () => Promise.reject(new Error('Network Error')) },
+  ])('loads the PSE banks on a second try after $failure', async ({ answer }) => {
+    // Fails if someone who wants to pay with PSE is left with an empty bank list and no way to ask for it again.
+    mockGetPseBanks.mockImplementationOnce(answer).mockResolvedValueOnce([
+      { financial_institution_code: '1007', financial_institution_name: 'Bancolombia' },
+    ])
+    const user = userEvent.setup()
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    await user.click(await screen.findByRole('button', { name: /PSE/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos cargar los bancos.')
+
+    await user.click(screen.getByRole('button', { name: 'Intentar de nuevo' }))
+
+    expect(await screen.findByRole('option', { name: 'Bancolombia' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('shows recovery without loading Wompi when order access is rejected', async () => {
     // Fails if a private payment page contacts Wompi before its order access is verified.
     mockGetInfo.mockRejectedValue({ response: { status: 403, data: { code: 'order_access_required' } } })
