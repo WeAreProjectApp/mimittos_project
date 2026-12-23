@@ -303,10 +303,10 @@ test.describe('Payment method submissions', () => {
       await waitForPageLoad(page);
 
       await expect(page.getByText('Pago completo', { exact: true })).toBeVisible();
-      await expect(page.getByText('$115.200', { exact: true })).toBeVisible();
+      await expect(page.getByText('Total del pedido: $115.200')).toBeVisible();
 
       await page.getByRole('button', { name: /Bancolombia/ }).click();
-      await page.getByRole('button', { name: /Pagar/ }).click();
+      await page.getByRole('button', { name: 'Pagar · $115.200' }).click();
 
       await page.waitForURL(/\/order-confirmed\?order=/);
       await expect(page.getByText('El pago completo fue acreditado.')).toBeVisible();

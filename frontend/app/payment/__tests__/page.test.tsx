@@ -75,14 +75,26 @@ describe('PaymentPage', () => {
 
   it.each([
     { label: 'Pago completo', charged: '$115.200', amounts: { payment_mode: 'full', amount_paid_now: 115200, balance_amount: 0 } },
-    { label: 'Abono', charged: '$38.400', amounts: { payment_mode: 'deposit', amount_paid_now: 38400, balance_amount: 89600 } },
+    { label: 'Abono', charged: '$38.400', amounts: { payment_mode: 'deposit', amount_paid_now: 38400, deposit_amount: 38400, balance_amount: 89600 } },
   ])('announces the charge as $label', async ({ label, charged, amounts }) => {
     // Fails if someone who pays everything reads that it is half of the order, or a 30% deposit is announced as 50%.
     mockGetInfo.mockResolvedValue({ ...mockPaymentInfo, ...amounts })
     render(<Suspense fallback={null}><PaymentPage /></Suspense>)
 
-    expect(await screen.findByText(label)).toBeInTheDocument()
-    expect(screen.getByText(charged)).toBeInTheDocument()
+    expect((await screen.findByText(label)).parentElement).toHaveTextContent(`${label}${charged}`)
+  })
+
+  it.each([
+    { payment: 'a deposit', amounts: { payment_mode: 'deposit', amount_paid_now: 100000, balance_amount: 115000 }, total: 'Total del pedido: $215.000 (con envío)' },
+    { payment: 'a full payment', amounts: { payment_mode: 'full', amount_paid_now: 205000, balance_amount: 0 }, total: 'Total del pedido: $205.000 (con envío)' },
+  ])('shows a total that adds up when the customer makes $payment', async ({ amounts, total }) => {
+    // Fails if the total leaves out the shipping or the discount, and does not match what the customer pays.
+    mockGetInfo.mockResolvedValue({
+      ...mockPaymentInfo, total_amount: 200000, deposit_amount: 100000, shipping_amount: 15000, ...amounts,
+    })
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    expect(await screen.findByText(/Total del pedido/)).toHaveTextContent(total)
   })
 
   it('offers only NIT as document type for a legal entity in PSE', async () => {
