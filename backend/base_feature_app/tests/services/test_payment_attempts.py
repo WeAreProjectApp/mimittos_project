@@ -142,15 +142,16 @@ def test_a_charge_whose_answer_got_lost_is_found_by_its_reference(payment, wompi
     assert outcome(payment)[1] == [('charge-1', status.lower())]
 
 
-def test_a_charge_that_never_reached_wompi_blocks_only_for_a_minute(payment, wompi):
+def test_a_charge_that_never_reached_wompi_blocks_only_for_half_an_hour(payment, wompi):
     """Catches: a cut in the connection that leaves the order without a way to be paid, or a second charge too soon."""
     with freeze_time('2026-12-23 15:00:00') as clock:
         wompi.next_answer = requests.ConnectionError('no route')
         with pytest.raises(requests.ConnectionError):
             pay(payment)
+        clock.tick(20 * 60)
         assert _refusal(payment) == RESULT_UNKNOWN
 
-        clock.tick(61)
+        clock.tick(10 * 60 + 1)
         pay(payment)
 
     assert wompi.references() == [f'{_REFERENCE}-2']
@@ -163,7 +164,7 @@ def test_a_charge_given_up_for_lost_counts_again_if_it_turns_up(payment, wompi):
         with pytest.raises(requests.ReadTimeout):
             pay(payment)
         wompi.hidden = ('charge-1',)
-        clock.tick(61)
+        clock.tick(30 * 60 + 1)
         pay(payment)
     wompi.hidden = ()
 

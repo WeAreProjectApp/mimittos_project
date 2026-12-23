@@ -20,8 +20,10 @@ ACCEPTANCE_TIMEOUT_SECONDS = 3
 ACCEPTANCE_PAUSE_SECONDS = 30
 # What Wompi answered on 2026-12-23 to an empty public key (400 and 401) and to a wrong one (422).
 PUBLIC_KEY_REFUSED_STATUSES = (400, 401, 422)
-# Asking for a charge takes half a minute at most. If Wompi does not know its reference after this, it never got it.
-LOST_ATTEMPT_AFTER = timedelta(seconds=60)
+# How long an attempt whose answer got lost holds the order. The search of Wompi does not show a charge that is still open,
+# and Wompi closed by itself, in 15 minutes or less, every charge that nobody finished (measured on 2026-12-23).
+# After this, a charge that it does not show was never made.
+LOST_ATTEMPT_AFTER = timedelta(minutes=30)
 # How Wompi says that it did not make a charge. Any other error leaves the doubt: too many requests, or a cut on its side.
 REFUSED_STATUSES = (400, 401, 403, 404, 422)
 # The server cuts any request at 30 seconds. The address of the bank is waited for until this, counted from the start of the
@@ -43,8 +45,8 @@ PAYMENT_IN_PROGRESS = (
     'Si no lo vas a hacer, espera unos minutos e intenta de nuevo. Si sigue igual, escríbenos por WhatsApp.'
 )
 RESULT_UNKNOWN = (
-    'Todavía no sabemos si tu pago anterior entró. Espera un minuto e intenta de nuevo. '
-    'Si sigue igual, escríbenos por WhatsApp.'
+    'Todavía no sabemos si tu pago anterior entró. Puede tardar media hora en saberse: intenta de nuevo después. '
+    'Si no quieres esperar, escríbenos por WhatsApp.'
 )
 
 
