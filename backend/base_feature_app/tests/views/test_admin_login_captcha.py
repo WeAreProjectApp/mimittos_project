@@ -66,6 +66,20 @@ def test_admin_rejects_a_wrong_password_after_the_captcha(client, staff, captcha
 
 
 @pytest.mark.parametrize('site', ADMIN_SITES)
+def test_admin_signs_in_as_before_where_the_captcha_is_not_configured(client, staff, settings, site):
+    """Without the store's keys, as in a test environment, the password is enough."""
+    settings.RECAPTCHA_SECRET_KEY = ''
+
+    response = client.post(f'{site}login/', {
+        'username': 'duena@example.com', 'password': 'RightPassword123!', 'next': site,
+    })
+
+    # Bug it catches: an environment without a captcha where nobody can sign in.
+    assert response.status_code == 302
+    assert client.session[SESSION_KEY] == str(staff.pk)
+
+
+@pytest.mark.parametrize('site', ADMIN_SITES)
 def test_admin_sign_in_page_carries_the_captcha_of_the_store(client, db, settings, site):
     """The page has the widget that produces the token, with the store's public key."""
     settings.RECAPTCHA_SITE_KEY = 'store-site-key'
