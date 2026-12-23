@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from '@jest/globals'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 jest.mock('@/lib/services/orderService', () => ({
@@ -46,7 +46,7 @@ const sampleOrderDetail = {
   notes: '',
   updated_at: '2026-04-01T10:00:00Z',
   status_history: [],
-  payment: { reference: 'REF-1', status: 'APPROVED', payment_method_type: 'CARD', checkout_url: '', created_at: '2026-04-01T10:00:00Z' },
+  payment: { reference: 'REF-1', status: 'approved', payment_method_type: 'CARD', checkout_url: '', created_at: '2026-04-01T10:00:00Z' },
   items: [
     {
       id: 1,
@@ -325,6 +325,39 @@ describe('PedidosAdminPage', () => {
     expect(dialog).toHaveTextContent('Osito Coral')
     expect(dialog).toHaveTextContent('Mediano')
     expect(dialog).toHaveTextContent('Rosa Coral')
+  })
+
+  it.each([
+    {
+      order: 'a deposit that nobody has paid yet',
+      detail: { discount_amount: 12500, payment: { ...sampleOrderDetail.payment, status: 'pending' } },
+      shown: { discount: '—', online: '$125.000', status: 'Pendiente' },
+    },
+    {
+      order: 'a full payment',
+      detail: { payment_mode: 'full', discount_amount: 25000, amount_paid_now: 225000, balance_amount: 0 },
+      shown: { discount: '- $25.000', online: '$225.000', status: 'Aprobado' },
+    },
+    {
+      order: 'an order older than the charged amount',
+      detail: { amount_paid_now: 0 },
+      shown: { discount: '—', online: '$125.000', status: 'Aprobado' },
+    },
+  ])('shows the payment of $order as it is', async ({ detail, shown }) => {
+    // Fails if staff read a discount nobody was given, an amount that is not the one of the order, or a status in English.
+    mockListOrders.mockResolvedValueOnce(ordersPage([sampleOrder]))
+    mockGetOrderDetail.mockResolvedValueOnce({ ...sampleOrderDetail, ...detail })
+    const user = userEvent.setup()
+    render(<PedidosAdminPage />)
+    await user.click(await screen.findByTestId('order-row-MIM-001'))
+    const dialog = within(await screen.findByRole('dialog'))
+    const valueOf = (label: string) => dialog.getByText(label).nextElementSibling
+
+    await dialog.findByText('Estado de pago')
+
+    expect(valueOf('Descuento (pago completo)')).toHaveTextContent(shown.discount)
+    expect(valueOf('Pago en línea (Wompi)')).toHaveTextContent(shown.online)
+    expect(valueOf('Estado de pago')).toHaveTextContent(shown.status)
   })
 
   it('renders an audio player with the uploaded audio URL in the detail modal', async () => {
