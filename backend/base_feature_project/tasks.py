@@ -233,7 +233,9 @@ def _send_or_hold(
         if order.status != status:
             order_logger.info('Order %s moved on: its held %s email was dropped.', order_id, label)
             return
-        if order.last_automated_email_at != previous_email_at:
+        # Later, not just different: saving the order in the Django admin writes this time back
+        # without its microseconds, and no email went out then.
+        if order.last_automated_email_at and order.last_automated_email_at > previous_email_at:
             order_logger.info('Order %s got another email: its held %s one was dropped.', order_id, label)
             return
     wait = automated_email_wait(order)

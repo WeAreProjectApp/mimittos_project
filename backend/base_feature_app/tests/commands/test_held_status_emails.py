@@ -44,10 +44,13 @@ def choose_status(db, django_capture_on_commit_callbacks):
 
 
 def run_due_emails(queue, at):
-    """Run the emails whose turn has come at that moment, as the huey consumer does."""
+    """Run the emails whose turn has come at that moment, as the huey consumer does.
+
+    Huey keeps the error of a task that breaks. Asking for the result raises it here.
+    """
     with freeze_time(at):
         for task in queue.read_schedule():
-            queue.enqueue(task)
+            queue.enqueue(task).get()
 
 
 def test_shipping_email_that_comes_too_soon_is_queued_for_its_turn(shipped_order, email_queue, mailoutbox):
@@ -82,6 +85,26 @@ def test_held_email_waits_again_when_its_task_wakes_up_early(shipped_order, emai
     run_due_emails(email_queue, at=NEXT_TURN)
 
     # Bug it catches: an email taken for a repeated one only because it woke up a moment too soon.
+    assert [message.to for message in mailoutbox] == [[shipped_order.customer_email]]
+
+
+@pytest.mark.parametrize('time_after_the_save', [
+    pytest.param(PRODUCTION_EMAIL_SENT_AT, id='without-its-microseconds'),
+    pytest.param(None, id='emptied-by-hand'),
+])
+def test_held_email_survives_a_save_in_the_django_admin(
+    shipped_order, email_queue, mailoutbox, time_after_the_save,
+):
+    """The form of the Django admin writes back the time of the previous email, and nobody sent one."""
+    order = Order.objects.filter(pk=shipped_order.pk)
+    order.update(last_automated_email_at=PRODUCTION_EMAIL_SENT_AT + timedelta(microseconds=654321))
+    with freeze_time(SHIPPED_AT):
+        tasks.send_order_shipped_email(shipped_order.id)
+    order.update(last_automated_email_at=time_after_the_save)
+
+    run_due_emails(email_queue, at=NEXT_TURN + timedelta(seconds=1))
+
+    # Bug it catches: a tracking number lost because someone added the carrier in the Django admin.
     assert [message.to for message in mailoutbox] == [[shipped_order.customer_email]]
 
 
