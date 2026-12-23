@@ -11,6 +11,10 @@ import { forgetOrderAccess, isOrderAccessRequired } from '@/lib/utils/orderAcces
 
 type Method = 'CARD' | 'NEQUI' | 'PSE' | 'BANCOLOMBIA_TRANSFER'
 
+// Without the permissions that Wompi gives when this page opens, no method can charge.
+const WOMPI_UNAVAILABLE =
+  'Wompi no responde en este momento y todavía no se puede pagar. Tu pedido está guardado: espera unos minutos y recarga la página.'
+
 const METHODS: {
   id: Method
   name: string
@@ -142,10 +146,10 @@ function PaymentContent() {
         if (data.customer_name) setCardHolder(data.customer_name)
         if (data.customer_phone) setNequiPhone(data.customer_phone)
         try {
-          const tokens = await paymentService.getAcceptanceTokens()
+          const tokens = await paymentService.getAcceptanceTokens(orderNumber)
           if (!cancelled) setAcceptance(tokens)
         } catch {
-          if (!cancelled) setError('No se pudo cargar la autorización de Wompi. Recarga la página.')
+          if (!cancelled) setError(WOMPI_UNAVAILABLE)
         }
       } catch (error: unknown) {
         if (cancelled) return
@@ -179,7 +183,7 @@ function PaymentContent() {
     setError('')
 
     if (!acceptance?.acceptance_token || !acceptance?.personal_auth_token) {
-      setError('No se pudo cargar la autorización de pago. Recarga la página o intenta de nuevo en unos segundos.')
+      setError(WOMPI_UNAVAILABLE)
       setLoading(false)
       return
     }

@@ -83,17 +83,9 @@ export const paymentService = {
       }>(`/payment/check/${orderNumber}/`, orderAccessConfig(orderNumber))
       .then((r) => r.data),
 
-  getAcceptanceTokens: async (): Promise<AcceptanceTokens> => {
-    assertWompiConfigured()
-    const resp = await fetch(`${WOMPI_API_URL}/merchants/${WOMPI_PUBLIC_KEY}`)
-    const json = await resp.json()
-    const data = json.data ?? {}
-    return {
-      acceptance_token: data.presigned_acceptance?.acceptance_token ?? '',
-      acceptance_permalink: data.presigned_acceptance?.permalink ?? '',
-      personal_auth_token: data.presigned_personal_data_auth?.acceptance_token ?? '',
-    }
-  },
+  // The shop's server asks Wompi for these: a browser is not allowed to call the address that gives them.
+  getAcceptanceTokens: (orderNumber: string) =>
+    api.get<AcceptanceTokens>(`/payment/acceptance/${orderNumber}/`, orderAccessConfig(orderNumber)).then((r) => r.data),
 
   processCard: (orderNumber: string, cardToken: string, acceptanceToken: string, personalAuthToken: string) =>
     api

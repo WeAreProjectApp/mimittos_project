@@ -2,6 +2,7 @@ import logging
 from datetime import timedelta
 
 from django.conf import settings
+from django.core.cache import cache
 from django.core.mail import send_mail
 from django.utils import timezone
 
@@ -294,6 +295,31 @@ class NotificationService:
             return True
         except Exception as exc:
             logger.warning('payment review email delivery failed (error_type=%s)', type(exc).__name__)
+            return False
+
+    PAYMENTS_UNAVAILABLE_PAUSE_SECONDS = 60 * 60
+
+    @staticmethod
+    def notify_payments_unavailable() -> bool:
+        """Tell the shop that nobody can pay right now. Once an hour is enough for each server process."""
+        admin_email = getattr(settings, 'ADMIN_EMAIL', '')
+        if not admin_email:
+            logger.error('Nobody can pay and nobody was told: ADMIN_EMAIL is not set.')
+            return False
+        if not cache.add('payments-unavailable-told', True, NotificationService.PAYMENTS_UNAVAILABLE_PAUSE_SECONDS):
+            return False
+        subject = 'Nadie puede pagar en la tienda en este momento'
+        paragraphs = [
+            'Alguien abrió la página de pago y Wompi no respondió, así que no pudo pagar. Su pedido quedó guardado.',
+            'Si Wompi se recupera solo, no hay que hacer nada. Si este correo llega otra vez, '
+            'avísale a quien cuida el sitio.',
+        ]
+        html = render_email_html(heading=subject, paragraphs=paragraphs, subject=subject)
+        try:
+            send_mail(subject, '\n\n'.join(paragraphs), settings.DEFAULT_FROM_EMAIL, [admin_email], html_message=html)
+            return True
+        except Exception as exc:
+            logger.error('payments unavailable email could not be sent (error_type=%s)', type(exc).__name__)
             return False
 
     @staticmethod

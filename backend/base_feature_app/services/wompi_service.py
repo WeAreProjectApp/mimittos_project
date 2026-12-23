@@ -11,6 +11,9 @@ from base_feature_app.models import WompiTransaction, Order
 
 logger = logging.getLogger(__name__)
 
+# Asked when the payment page opens, for each of the two addresses: a slow Wompi must not hold the shop.
+ACCEPTANCE_TIMEOUT_SECONDS = 3
+
 
 def _normalize_phone_e164_co(raw: str) -> str:
     """Normalize a Colombian phone number to the 57XXXXXXXXXX format Wompi expects
@@ -345,6 +348,45 @@ class WompiService:
         except requests.RequestException as exc:
             logger.warning('fetch_transaction failed for %s: %s', wompi_id, exc)
             return {}
+
+    @staticmethod
+    def get_acceptance_tokens() -> dict:
+        """Ask Wompi for the two permissions that every charge carries: its terms and the personal data one.
+
+        The address with the key in the path is the previous one, and Wompi announced its end for
+        2026-10-31. It stays as the second try, so a problem with the current one does not stop the sales.
+        Browsers are not allowed to call the current one, so the payment page asks this server.
+        """
+        api_url, public_key = WompiService._api_url(), WompiService._public_key()
+        tokens = WompiService._request_acceptance(f'{api_url}/merchants/info', {'x-merchant-public-key': public_key})
+        if tokens:
+            return tokens
+        tokens = WompiService._request_acceptance(f'{api_url}/merchants/{public_key}', {})
+        if tokens:
+            logger.warning('WOMPI_MERCHANT_INFO_FALLBACK: only the previous address gave the acceptance tokens')
+            return tokens
+        logger.error('WOMPI_MERCHANT_INFO_FAILED: no address gave the acceptance tokens, so nobody can pay')
+        return {}
+
+    @staticmethod
+    def _request_acceptance(url: str, headers: dict) -> dict:
+        """Return both tokens or nothing: a charge needs the two of them."""
+        try:
+            resp = requests.get(url, headers=headers, timeout=ACCEPTANCE_TIMEOUT_SECONDS)
+            resp.raise_for_status()
+            data = resp.json()['data']
+            terms, personal_data = data['presigned_acceptance'], data['presigned_personal_data_auth']
+            tokens = {
+                'acceptance_token': terms['acceptance_token'],
+                'acceptance_permalink': terms.get('permalink') or '',
+                'personal_auth_token': personal_data['acceptance_token'],
+            }
+        except (requests.RequestException, KeyError, TypeError) as exc:
+            # KeyError and TypeError: it answered something else. The message can carry the key, so it is not logged.
+            status_code = getattr(getattr(exc, 'response', None), 'status_code', None)
+            logger.warning('Wompi acceptance request failed (error_type=%s status=%s)', type(exc).__name__, status_code)
+            return {}
+        return tokens if tokens['acceptance_token'] and tokens['personal_auth_token'] else {}
 
     @staticmethod
     def get_pse_banks() -> list:

@@ -6,6 +6,7 @@ import {
   PAYMENT_PSE_SUBMIT,
   PAYMENT_PSE_LEGAL_ENTITY,
   PAYMENT_BANCOLOMBIA_SUBMIT,
+  PAYMENT_PAGE_DISPLAY,
 } from '../helpers/flow-tags';
 
 const ORDER_NUMBER = 'PELUCH-9001-AAAA';
@@ -25,14 +26,12 @@ const paymentInfo = {
 };
 
 const wompiAcceptance = {
-  data: {
-    presigned_acceptance: {
-      acceptance_token: 'acc-tok-123',
-      permalink: 'https://wompi.co/terms',
-    },
-    presigned_personal_data_auth: { acceptance_token: 'auth-tok-456' },
-  },
+  acceptance_token: 'acc-tok-123',
+  acceptance_permalink: 'https://wompi.co/terms',
+  personal_auth_token: 'auth-tok-456',
 };
+// What every charge has to carry: the two permissions, as the shop's server gave them to the page.
+const bothPermissions = { acceptance_token: 'acc-tok-123', acceptance_personal_auth_token: 'auth-tok-456' };
 
 const pseBanks = [
   { financial_institution_code: '1007', financial_institution_name: 'Bancolombia' },
@@ -43,7 +42,7 @@ async function mockBaselinePaymentRoutes(page: import('@playwright/test').Page) 
   await page.route('**/api/payment/info/**', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(paymentInfo) }),
   );
-  await page.route('**/sandbox.wompi.co/v1/merchants/**', (route) =>
+  await page.route('**/api/payment/acceptance/**', (route) =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(wompiAcceptance) }),
   );
   await page.route('**/api/payment/pse-banks/', (route) =>
@@ -52,6 +51,39 @@ async function mockBaselinePaymentRoutes(page: import('@playwright/test').Page) 
 }
 
 test.describe('Payment method submissions', () => {
+  // Bug caught: the buyer chooses how to pay, and nothing explains why the shop cannot charge.
+  test(
+    'should ask to come back later, without charging, when Wompi does not answer',
+    { tag: [...PAYMENT_PAGE_DISPLAY, '@outcome:failure'] },
+    async ({ page }) => {
+      await mockBaselinePaymentRoutes(page);
+      await page.route('**/api/payment/acceptance/**', (route) =>
+        route.fulfill({
+          status: 502,
+          contentType: 'application/json',
+          body: JSON.stringify({ detail: 'Wompi no responde en este momento. Intenta de nuevo en unos minutos.' }),
+        }),
+      );
+      let charges = 0;
+      await page.route('**/api/payment/process/', (route) => {
+        charges += 1;
+        return route.abort();
+      });
+      const notice = page.getByText(
+        'Wompi no responde en este momento y todavía no se puede pagar. Tu pedido está guardado: espera unos minutos y recarga la página.',
+      );
+
+      await page.goto(`/payment?order=${ORDER_NUMBER}&deposit=64000`);
+      await expect(notice).toBeVisible();
+      await page.getByRole('button', { name: /Nequi/ }).click();
+      await page.getByPlaceholder('3001234567').fill('3009876543');
+      await page.getByRole('button', { name: /Pagar/ }).click();
+
+      await expect(notice).toBeVisible();
+      expect(charges).toBe(0);
+    },
+  );
+
   test(
     'should submit card payment and navigate to order-confirmed when approved',
     { tag: [...PAYMENT_CARD_SUBMIT] },
@@ -92,6 +124,7 @@ test.describe('Payment method submissions', () => {
       const processed = await processRequest;
       const body = processed.postDataJSON() as Record<string, unknown>;
       expect(body.method).toBe('CARD');
+      expect(body).toMatchObject(bothPermissions);
       expect(body.card_token).toBe('card-token-xyz');
 
       await page.waitForURL(/\/order-confirmed\?order=/);
@@ -129,6 +162,7 @@ test.describe('Payment method submissions', () => {
       const processed = await processRequest;
       const body = processed.postDataJSON() as Record<string, unknown>;
       expect(body.method).toBe('NEQUI');
+      expect(body).toMatchObject(bothPermissions);
       expect(body.phone_number).toBe('3009876543');
 
       await page.waitForURL(/\/order-confirmed\?order=/);
@@ -173,6 +207,7 @@ test.describe('Payment method submissions', () => {
       const processed = await processRequest;
       const body = processed.postDataJSON() as Record<string, unknown>;
       expect(body.method).toBe('PSE');
+      expect(body).toMatchObject(bothPermissions);
       expect(body.bank_code).toBe('1007');
       expect(body.user_legal_id).toBe('1023456789');
 
@@ -268,6 +303,7 @@ test.describe('Payment method submissions', () => {
       const processed = await processRequest;
       const body = processed.postDataJSON() as Record<string, unknown>;
       expect(body.method).toBe('BANCOLOMBIA_TRANSFER');
+      expect(body).toMatchObject(bothPermissions);
       expect(body.user_legal_id).toBeUndefined();
       expect(body.user_type).toBeUndefined();
 

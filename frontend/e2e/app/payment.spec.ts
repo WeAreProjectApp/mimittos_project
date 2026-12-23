@@ -28,15 +28,12 @@ test.describe('Payment & Order Confirmation', () => {
         })
       );
 
-      await page.route('**/sandbox.wompi.co/**', (route) =>
+      await page.route('**/api/payment/acceptance/**', (route) =>
         route.fulfill({
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify({
-            data: {
-              presigned_acceptance: { acceptance_token: 'tok', permalink: 'https://wompi.co/terms' },
-              presigned_personal_data_auth: { acceptance_token: 'tok-p' },
-            },
+            acceptance_token: 'tok', acceptance_permalink: 'https://wompi.co/terms', personal_auth_token: 'tok-p',
           }),
         })
       );

@@ -3,13 +3,15 @@ import logging
 
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from base_feature_app.models import Order, WompiTransaction
+from base_feature_app.services.notification_service import NotificationService
 from base_feature_app.services.order_access_service import ORDER_ACCESS_ERROR, OrderAccessService
 from base_feature_app.services.wompi_service import WompiService
+from base_feature_app.utils.throttles import PaymentAcceptanceThrottle
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +80,26 @@ def payment_info(request, order_number: str):
         'customer_phone': order.customer_phone or '',
         'status': tx.status,
     })
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+@throttle_classes([PaymentAcceptanceThrottle])
+def payment_acceptance(request, order_number: str):
+    """Give the payment page of an order the permissions that Wompi asks for before charging it."""
+    tx = WompiTransaction.objects.select_related('order').filter(order__order_number=order_number).first()
+    if tx is None or not OrderAccessService.has_access(request, tx.order):
+        return Response(ORDER_ACCESS_ERROR, status=status.HTTP_403_FORBIDDEN)
+
+    tokens = WompiService.get_acceptance_tokens()
+    if not tokens:
+        NotificationService.notify_payments_unavailable()
+        return Response(
+            {'detail': 'Wompi no responde en este momento. Intenta de nuevo en unos minutos.'},
+            status=status.HTTP_502_BAD_GATEWAY,
+        )
+    # They last about an hour, so a stored copy would stop working.
+    return Response(tokens, headers={'Cache-Control': 'no-store'})
 
 
 @api_view(['POST'])
