@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from '@jest/globals';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import SignUpPage from '../page';
 import { useAuthStore } from '../../../lib/stores/authStore';
@@ -45,9 +45,20 @@ const acceptTerms = () => {
   fireEvent.click(termsCheckbox);
 };
 
+// Each second schedules the next one, so they pass one by one.
+const waitOutCooldown = async () => {
+  for (let second = 0; second < 60; second += 1) {
+    await act(async () => { jest.advanceTimersByTime(1_000); });
+  }
+};
+
 describe('SignUpPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   it('shows error when passwords do not match', async () => {
@@ -137,6 +148,34 @@ describe('SignUpPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Crear mi cuenta/i }));
 
     expect(await screen.findByText('Registration failed')).toBeInTheDocument();
+  });
+
+  it.each([
+    { reason: 'the limit of codes', failure: { response: { data: { error: 'Has alcanzado el límite de intentos o envíos.' } } }, message: 'Has alcanzado el límite de intentos o envíos.' },
+    { reason: 'a lost connection', failure: new Error('Network Error'), message: 'No pudimos reenviar el código. Intenta de nuevo.' },
+  ])('says that no other code was sent because of $reason', async ({ failure, message }) => {
+    // Fails if someone keeps waiting for a code that was never sent, or if impatient taps use up the allowed ones.
+    jest.useFakeTimers();
+    setAuthStoreState({
+      signUp: jest.fn().mockResolvedValue({ email: 'user@example.com' }),
+      resendVerification: jest.fn().mockRejectedValue(failure),
+    });
+    mockUseRouter.mockReturnValue({ replace: jest.fn() });
+    render(<SignUpPage />);
+    fireEvent.change(screen.getByPlaceholderText('sofia@ejemplo.com'), { target: { value: 'user@example.com' } });
+    fireEvent.change(screen.getByPlaceholderText('Mínimo 8 caracteres'), { target: { value: 'password123' } });
+    fireEvent.change(screen.getByPlaceholderText('Repite la contraseña'), { target: { value: 'password123' } });
+    acceptTerms();
+    fireEvent.click(screen.getByRole('button', { name: /Crear mi cuenta/i }));
+    await screen.findByPlaceholderText('000000');
+    await waitOutCooldown();
+
+    const resend = screen.getByRole('button', { name: 'Reenviar código' });
+    fireEvent.click(resend);
+    expect(resend).toBeDisabled();
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(resend).toBeEnabled();
   });
 
   it('shows default error when sign up error payload is missing', async () => {

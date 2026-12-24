@@ -985,7 +985,7 @@
         "guest"
       ],
       "priority": "P3",
-      "description": "Una cuenta activa con correo pendiente puede reenviar su código de registro; la interfaz aplica el contador de 60 segundos.",
+      "description": "Una cuenta activa con correo pendiente puede reenviar su código de registro; la interfaz aplica el contador de 60 segundos. Si no se pudo reenviar, dice por qué y deja intentar de nuevo.",
       "expectedSpecs": 1,
       "outcomes": [
         "success",
@@ -999,10 +999,11 @@
         "guest"
       ],
       "priority": "P3",
-      "description": "During /forgot-password step 2 the user clicks 'Reenviar código' after the cooldown; POST /api/send_passcode/ is called again and the cooldown restarts",
+      "description": "During /forgot-password step 2 the user clicks 'Reenviar código' after the cooldown; POST /api/send_passcode/ is called again and the cooldown restarts. A failed resend says why and allows another try.",
       "expectedSpecs": 1,
       "outcomes": [
-        "success"
+        "success",
+        "failure"
       ]
     },
     "payment-card-submit": {
