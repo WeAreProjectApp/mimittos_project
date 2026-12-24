@@ -9,8 +9,14 @@ function mockImage(width: number, height: number) {
   }
 }
 
+// Returns what was painted on the canvas, in order.
 function mockCanvas(blobSizeByQuality: (quality: number) => number) {
-  const ctx = { drawImage: jest.fn() }
+  const painted: string[] = []
+  const ctx = {
+    fillStyle: '',
+    fillRect: (x: number, y: number, w: number, h: number) => { painted.push(`${ctx.fillStyle} at ${x},${y}, ${w}x${h}`) },
+    drawImage: (_img: unknown, x: number, y: number, w: number, h: number) => { painted.push(`photo at ${x},${y}, ${w}x${h}`) },
+  }
   const canvas = {
     width: 0,
     height: 0,
@@ -20,7 +26,7 @@ function mockCanvas(blobSizeByQuality: (quality: number) => number) {
     }),
   }
   jest.spyOn(document, 'createElement').mockReturnValue(canvas as unknown as HTMLElement)
-  return canvas
+  return painted
 }
 
 describe('compressImage', () => {
@@ -50,6 +56,15 @@ describe('compressImage', () => {
     expect(result.type).toBe('image/jpeg')
     expect(result.name).toBe('big.jpg')
     expect(result.size).toBeLessThanOrEqual(TARGET_BYTES)
+  })
+
+  it('paints a white background before a cut-out photo', async () => {
+    // Fails if a plush without background is shown in the store on a black rectangle.
+    const cutOut = new File([new Uint8Array(TARGET_BYTES + 1000)], 'osito.png', { type: 'image/png' })
+    mockImage(2800, 2100)
+    const painted = mockCanvas(() => 200_000)
+    await compressImage(cutOut)
+    expect(painted).toEqual(['#ffffff at 0,0, 1400x1050', 'photo at 0,0, 1400x1050'])
   })
 
   it('steps down quality until the blob fits under the target', async () => {
