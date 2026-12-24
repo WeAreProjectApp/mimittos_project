@@ -1,0 +1,319 @@
+"""A status email that comes too soon waits for its turn instead of being lost."""
+from datetime import UTC, datetime, timedelta
+from functools import partial
+from unittest.mock import Mock, patch
+
+import pytest
+from django.core.mail import send_mail
+from freezegun import freeze_time
+from huey.contrib.djhuey import HUEY
+from huey.storage import MemoryStorage
+
+from base_feature_app.models import Order
+from base_feature_app.services import notification_service
+from base_feature_app.services.order_service import OrderService
+from base_feature_app.tests.factories import OrderFactory
+from base_feature_project import tasks
+
+PRODUCTION_EMAIL_SENT_AT = datetime(2026, 12, 21, 21, 0, tzinfo=UTC)  # Monday 4 p.m. in Bogotá
+SHIPPED_AT = PRODUCTION_EMAIL_SENT_AT + timedelta(hours=17)
+NEXT_TURN = PRODUCTION_EMAIL_SENT_AT + timedelta(hours=24)
+
+
+@pytest.fixture
+def email_queue(monkeypatch):
+    """Give the test a huey queue of its own, in memory, so it never touches the one of the site."""
+    monkeypatch.setattr(HUEY, 'storage', MemoryStorage(HUEY.name))
+    return HUEY
+
+
+@pytest.fixture
+def shipped_order(db):
+    """Create an order that ships 17 hours after its customer got another email."""
+    return OrderFactory(
+        status=Order.Status.SHIPPED,
+        tracking_number='GUIA-7777',
+        shipping_carrier='Servientrega',
+        last_automated_email_at=PRODUCTION_EMAIL_SENT_AT,
+    )
+
+
+@pytest.fixture
+def choose_status(db, django_capture_on_commit_callbacks):
+    """Return what the panel does when someone chooses a status at a given moment."""
+    def choose(order, status, at):
+        with freeze_time(at), django_capture_on_commit_callbacks(execute=True):
+            OrderService.update_status(order, status)
+    return choose
+
+
+@pytest.fixture
+def save_tracking_number(admin_client, django_capture_on_commit_callbacks):
+    """Return what the panel does when someone saves a tracking number at a given moment."""
+    def save(order, number, at):
+        with freeze_time(at), django_capture_on_commit_callbacks(execute=True):
+            response = admin_client.patch(
+                f'/api/orders/{order.order_number}/tracking/',
+                {'tracking_number': number, 'shipping_carrier': 'Servientrega'},
+            )
+        assert response.status_code == 200
+    return save
+
+
+def run_due_emails(queue, at):
+    """Run the emails whose turn has come at that moment, as the huey consumer does.
+
+    Huey keeps the error of a task that breaks. Asking for the result raises it here.
+    """
+    with freeze_time(at):
+        for task in queue.read_schedule():
+            queue.enqueue(task).get()
+
+
+def test_shipping_email_that_comes_too_soon_is_queued_for_its_turn(shipped_order, email_queue, mailoutbox):
+    """The order keeps its one email a day, and the shipping one is not thrown away."""
+    with freeze_time(SHIPPED_AT):
+        tasks.send_order_shipped_email(shipped_order.id)
+
+    # Bug it catches: a tracking number that never reaches the customer.
+    assert mailoutbox == []
+    assert [(task.name, task.args, task.eta) for task in email_queue.scheduled()] == [
+        ('send_order_shipped_email', (shipped_order.id,), NEXT_TURN.replace(tzinfo=None)),
+    ]
+
+
+def test_held_shipping_email_is_sent_when_its_turn_comes(shipped_order, email_queue, mailoutbox):
+    """Exactly a day after the previous email, the customer gets the tracking number."""
+    with freeze_time(SHIPPED_AT):
+        tasks.send_order_shipped_email(shipped_order.id)
+
+    run_due_emails(email_queue, at=NEXT_TURN)
+
+    # Bug it catches: an email that comes back from the queue and is thrown away at the last step.
+    assert [message.to for message in mailoutbox] == [[shipped_order.customer_email]]
+    assert 'Guía: GUIA-7777 — Servientrega' in mailoutbox[0].body
+
+
+def test_held_email_waits_again_when_its_task_wakes_up_early(shipped_order, email_queue, mailoutbox):
+    """A second of difference between two clocks does not cost the customer the tracking number."""
+    with freeze_time(NEXT_TURN - timedelta(seconds=1)):
+        tasks.send_order_shipped_email.call_local(shipped_order.id, previous_email_at=PRODUCTION_EMAIL_SENT_AT)
+
+    run_due_emails(email_queue, at=NEXT_TURN)
+
+    # Bug it catches: an email taken for a repeated one only because it woke up a moment too soon.
+    assert [message.to for message in mailoutbox] == [[shipped_order.customer_email]]
+
+
+@pytest.mark.parametrize('time_after_the_save', [
+    pytest.param(PRODUCTION_EMAIL_SENT_AT, id='without-its-microseconds'),
+    pytest.param(None, id='emptied-by-hand'),
+])
+def test_held_email_survives_a_save_in_the_django_admin(
+    shipped_order, email_queue, mailoutbox, time_after_the_save,
+):
+    """The form of the Django admin writes back the time of the previous email, and nobody sent one."""
+    order = Order.objects.filter(pk=shipped_order.pk)
+    order.update(last_automated_email_at=PRODUCTION_EMAIL_SENT_AT + timedelta(microseconds=654321))
+    with freeze_time(SHIPPED_AT):
+        tasks.send_order_shipped_email(shipped_order.id)
+    order.update(last_automated_email_at=time_after_the_save)
+
+    run_due_emails(email_queue, at=NEXT_TURN + timedelta(seconds=1))
+
+    # Bug it catches: a tracking number lost because someone added the carrier in the Django admin.
+    assert [message.to for message in mailoutbox] == [[shipped_order.customer_email]]
+
+
+@pytest.mark.parametrize('new_status', [Order.Status.SHIPPED, Order.Status.CANCELLED])
+def test_held_production_email_is_dropped_once_the_order_moves_on(db, mailoutbox, new_status):
+    """Nobody is told that a plush is being made when it is already on its way or was cancelled."""
+    order = OrderFactory(status=new_status, last_automated_email_at=PRODUCTION_EMAIL_SENT_AT)
+
+    with freeze_time(NEXT_TURN):
+        tasks.send_production_started_email.call_local(order.id, previous_email_at=PRODUCTION_EMAIL_SENT_AT)
+
+    # Bug it catches: old news that arrives after the order moved on.
+    assert mailoutbox == []
+
+
+def test_correcting_a_status_does_not_repeat_the_shipping_email(choose_status, email_queue, mailoutbox):
+    """Shipped by mistake, put back, then shipped for real the next day: one shipping email."""
+    order = OrderFactory(status=Order.Status.IN_PRODUCTION, last_automated_email_at=PRODUCTION_EMAIL_SENT_AT)
+    mistake_at = PRODUCTION_EMAIL_SENT_AT + timedelta(hours=1)
+    choose_status(order, Order.Status.SHIPPED, at=mistake_at)
+    choose_status(order, Order.Status.IN_PRODUCTION, at=mistake_at + timedelta(minutes=5))
+    choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT)
+
+    run_due_emails(email_queue, at=NEXT_TURN)
+    run_due_emails(email_queue, at=NEXT_TURN + timedelta(hours=24))
+
+    # Bug it catches: the same tracking email again a day later.
+    assert [message.subject for message in mailoutbox] == [f'Tu peluche {order.order_number} está en camino 🚚']
+
+
+def test_choosing_the_same_status_twice_queues_nothing_for_tomorrow(choose_status, email_queue, mailoutbox):
+    """Picking "Despachado" twice in the panel sends one email, not one today and another tomorrow."""
+    order = OrderFactory(status=Order.Status.IN_PRODUCTION)
+
+    choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT)
+    choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT + timedelta(minutes=1))
+
+    # Bug it catches: the same shipping email again a day later.
+    assert [message.to for message in mailoutbox] == [[order.customer_email]]
+    assert email_queue.scheduled() == []
+
+
+def test_number_saved_after_shipping_leaves_at_once(choose_status, save_tracking_number, email_queue, mailoutbox):
+    """The shipping email promised the number, so it does not wait for the next day."""
+    order = OrderFactory(status=Order.Status.IN_PRODUCTION)
+    choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT)
+
+    save_tracking_number(order, 'GUIA-8888', at=SHIPPED_AT + timedelta(minutes=2))
+
+    # Bug it catches: a customer who reads "te avisaremos" and never hears about the number.
+    assert [message.subject for message in mailoutbox] == [
+        f'Tu peluche {order.order_number} está en camino 🚚',
+        f'La guía de tu peluche {order.order_number} 🚚',
+    ]
+    assert mailoutbox[1].to == [order.customer_email]
+    assert 'Guía: GUIA-8888 — Servientrega' in mailoutbox[1].body
+    assert email_queue.scheduled() == []
+
+
+def test_corrected_number_reaches_the_customer(shipped_order, save_tracking_number, email_queue, mailoutbox):
+    """Someone with the wrong number gets the right one."""
+    save_tracking_number(shipped_order, 'GUIA-8888', at=SHIPPED_AT)
+
+    # Bug it catches: a customer who keeps following a parcel that is not theirs.
+    assert [message.subject for message in mailoutbox] == [f'La guía de tu peluche {shipped_order.order_number} 🚚']
+    assert 'Guía: GUIA-8888 — Servientrega' in mailoutbox[0].body
+
+
+@pytest.mark.parametrize(('start_email', 'number_in_it'), [
+    pytest.param(tasks.send_order_shipped_email.call_local, '', id='it-promises-the-number'),
+    pytest.param(
+        partial(tasks.send_tracking_number_email.call_local, saved_at=SHIPPED_AT), 'GUIA-7777', id='it-has-a-wrong-one',
+    ),
+])
+def test_number_saved_while_an_email_is_leaving_goes_in_the_next_one(
+    save_tracking_number, mailoutbox, monkeypatch, start_email, number_in_it,
+):
+    """The mail server can take seconds, and the email that is leaving says what the order held before."""
+    order = OrderFactory(status=Order.Status.SHIPPED, tracking_number=number_in_it)
+    send_tracking_number = tasks.send_tracking_number_email.call_local
+    waiting = []  # The site has a single worker, so the next email waits until this one has left.
+    monkeypatch.setattr(tasks, 'send_tracking_number_email', lambda *args: waiting.append(args))
+
+    with freeze_time(SHIPPED_AT) as clock:
+        def slow_send_mail(*args, **kwargs):
+            save_tracking_number(order, 'GUIA-8888', at=SHIPPED_AT + timedelta(seconds=2))
+            clock.tick(timedelta(seconds=3))
+            return send_mail(*args, **kwargs)
+
+        with patch.object(notification_service, 'send_mail', slow_send_mail):
+            start_email(order.id)
+        send_tracking_number(*waiting.pop())
+
+    # Bug it catches: a number taken for sent because the email before it finished later.
+    assert ['GUIA-8888' in message.body for message in mailoutbox] == [False, True]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_number_stays_saved_when_the_queue_is_down(shipped_order, save_tracking_number, monkeypatch):
+    """Only the email is lost: the panel gets its usual answer."""
+    monkeypatch.setattr(tasks, 'send_tracking_number_email', Mock(side_effect=ConnectionError))
+
+    save_tracking_number(shipped_order, 'GUIA-8888', at=SHIPPED_AT)
+
+    # Bug it catches: the panel saying "No se pudo actualizar la guía" about a number that was saved.
+    shipped_order.refresh_from_db()
+    assert shipped_order.tracking_number == 'GUIA-8888'
+
+
+def test_number_saved_before_shipping_travels_in_the_shipping_email(
+    choose_status, save_tracking_number, email_queue, mailoutbox,
+):
+    """Saving the number first, the customer gets a single email."""
+    order = OrderFactory(status=Order.Status.IN_PRODUCTION)
+    save_tracking_number(order, 'GUIA-8888', at=SHIPPED_AT)
+    choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT + timedelta(minutes=2))
+
+    # Bug it catches: a tracking number sent for a parcel that has not left yet.
+    assert [message.subject for message in mailoutbox] == [f'Tu peluche {order.order_number} está en camino 🚚']
+    assert 'Guía: GUIA-8888 — Servientrega' in mailoutbox[0].body
+
+
+def test_held_shipping_email_does_not_repeat_the_number(choose_status, save_tracking_number, email_queue, mailoutbox):
+    """The shipping email that was waiting for its turn says nothing new once the number has left."""
+    order = OrderFactory(status=Order.Status.IN_PRODUCTION, last_automated_email_at=PRODUCTION_EMAIL_SENT_AT)
+    choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT)
+    save_tracking_number(order, 'GUIA-8888', at=SHIPPED_AT + timedelta(minutes=2))
+
+    run_due_emails(email_queue, at=NEXT_TURN)
+
+    # Bug it catches: the same number twice, the second time hours later.
+    assert [message.subject for message in mailoutbox] == [f'La guía de tu peluche {order.order_number} 🚚']
+
+
+def test_held_shipping_email_says_the_number_whose_own_email_failed(
+    choose_status, save_tracking_number, email_queue, mailoutbox,
+):
+    """The mail server was down when the number was saved, so the email that waits for its turn tells it."""
+    order = OrderFactory(status=Order.Status.IN_PRODUCTION, last_automated_email_at=PRODUCTION_EMAIL_SENT_AT)
+    choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT)
+    with patch.object(notification_service, 'send_mail', side_effect=TimeoutError):
+        save_tracking_number(order, 'GUIA-8888', at=SHIPPED_AT + timedelta(minutes=2))
+
+    run_due_emails(email_queue, at=NEXT_TURN)
+
+    # Bug it catches: the email that was waiting thrown away because of another one that never left.
+    assert [message.subject for message in mailoutbox] == [f'Tu peluche {order.order_number} está en camino 🚚']
+    assert 'Guía: GUIA-8888 — Servientrega' in mailoutbox[0].body
+
+
+@pytest.mark.parametrize(('status', 'number'), [
+    pytest.param(Order.Status.SHIPPED, 'GUIA-7777', id='same-number-again'),
+    pytest.param(Order.Status.DELIVERED, 'GUIA-8888', id='already-delivered'),
+])
+def test_number_that_tells_nothing_new_is_not_sent(
+    shipped_order, save_tracking_number, email_queue, mailoutbox, status, number,
+):
+    """Saving again what was there, or the number of a parcel that already arrived, sends nothing."""
+    Order.objects.filter(pk=shipped_order.pk).update(status=status)
+
+    save_tracking_number(shipped_order, number, at=SHIPPED_AT)
+
+    # Bug it catches: an email for every click on the button.
+    assert mailoutbox == []
+
+
+def test_number_already_carried_by_another_email_is_not_repeated(shipped_order, mailoutbox):
+    """With a slow queue the shipping email leaves after the number was saved, and already says it."""
+    with freeze_time(SHIPPED_AT):
+        tasks.send_tracking_number_email.call_local(
+            shipped_order.id, saved_at=PRODUCTION_EMAIL_SENT_AT - timedelta(seconds=1),
+        )
+
+    # Bug it catches: two emails with the same number, one after the other.
+    assert mailoutbox == []
+
+
+def test_number_is_not_sent_once_the_order_was_cancelled(db, mailoutbox):
+    """A cancelled order has nothing on its way, even if the email was already in the queue."""
+    order = OrderFactory(status=Order.Status.CANCELLED, tracking_number='GUIA-7777')
+
+    tasks.send_tracking_number_email.call_local(order.id, saved_at=order.updated_at)
+
+    # Bug it catches: a customer who waits for a parcel that nobody sent.
+    assert mailoutbox == []
+
+
+def test_first_email_of_an_order_leaves_at_once(db, mailoutbox):
+    """An order that has received nothing yet does not wait."""
+    order = OrderFactory(status=Order.Status.PAYMENT_CONFIRMED)
+
+    tasks.send_order_confirmation_email.call_local(order.id)
+
+    # Bug it catches: a paid order whose confirmation is held for no reason.
+    assert [message.subject for message in mailoutbox] == [f'¡Tu pedido {order.order_number} está confirmado! 🧸']
