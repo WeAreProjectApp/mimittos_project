@@ -16,11 +16,13 @@ from base_feature_app.models import (
     GlobalSize,
     Order,
     OrderItem,
+    OrderStatusHistory,
     PageView,
     Peluch,
     PeluchSizePrice,
 )
 from base_feature_app.services.analytics_service import AnalyticsService
+from base_feature_app.services.order_service import OrderService
 
 MAX_KPI_QUERIES = 1
 MAX_DASHBOARD_QUERIES = 6
@@ -83,7 +85,15 @@ def _make_order(status=Order.Status.PENDING_PAYMENT, deposit=0, user=None, **kwa
         'status': status,
     }
     defaults.update(kwargs)
-    return Order.objects.create(**defaults)
+    order = Order.objects.create(**defaults)
+    if order.status != Order.Status.PENDING_PAYMENT:
+        # The trace that the shop leaves when an order becomes a paid one. The panel reads there when the money came in.
+        OrderStatusHistory.objects.create(
+            order=order,
+            previous_status=Order.Status.PENDING_PAYMENT,
+            new_status=Order.Status.PAYMENT_CONFIRMED,
+        )
+    return order
 
 
 def _make_pending_orders(count):
@@ -227,6 +237,67 @@ def test_get_kpis_defaults_to_today_when_no_date_given():
 
 
 @pytest.mark.django_db
+def test_today_goes_on_until_midnight_in_bogota():
+    """Falla si a las 7 de la noche el panel vuelve a cero con lo vendido esa tarde."""
+    with freeze_time('2026-04-22 20:00:00'):  # 3 p. m. in Bogota
+        _make_order(status=Order.Status.PAYMENT_CONFIRMED, deposit=30000)
+
+    with freeze_time('2026-04-23 01:30:00'):  # 8:30 p. m. of the same day
+        result = AnalyticsService.get_kpis()
+
+    assert result['new_orders'] == 1
+    assert result['confirmed_deposits'] == 30000
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('moment', 'counted'), [
+    pytest.param('2026-04-22 04:59:59', 0, id='last-second-of-the-day-before'),
+    pytest.param('2026-04-22 05:00:00', 1, id='first-second-of-the-day'),
+    pytest.param('2026-04-23 04:59:59', 1, id='last-second-of-the-day'),
+    pytest.param('2026-04-23 05:00:00', 0, id='first-second-of-the-day-after'),
+])
+def test_a_day_of_the_panel_is_a_day_in_bogota(moment, counted):
+    """Falla si un día del panel no va de medianoche a medianoche de Bogotá."""
+    with freeze_time(moment):
+        _make_order(status=Order.Status.PAYMENT_CONFIRMED, deposit=30000)
+
+    result = AnalyticsService.get_kpis(for_date=date(2026, 4, 22))
+
+    assert result['new_orders'] == counted
+    assert result['confirmed_deposits'] == 30000 * counted
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('later_statuses', [
+    pytest.param([Order.Status.IN_PRODUCTION], id='the-order-moves-on'),
+    pytest.param([Order.Status.IN_PRODUCTION, Order.Status.PAYMENT_CONFIRMED], id='the-order-goes-back'),
+])
+def test_a_payment_counts_only_on_the_day_it_came_in(later_statuses):
+    """Falla si cambiarle el estado a un pedido suma otra vez un pago de otro día."""
+    with freeze_time('2026-04-20 15:00:00'):
+        order = _make_order(deposit=30000)
+        OrderService.update_status(order, Order.Status.PAYMENT_CONFIRMED)
+    with freeze_time('2026-04-22 15:00:00'):
+        for status in later_statuses:
+            OrderService.update_status(order, status)
+
+    income = {day: AnalyticsService.get_kpis(for_date=date(2026, 4, day))['confirmed_deposits'] for day in (20, 22)}
+
+    assert income == {20: 30000, 22: 0}
+
+
+@pytest.mark.django_db
+def test_an_order_taken_straight_to_production_counts_that_day():
+    """Falla si deja de sumar un pedido que el equipo pasa a producción sin confirmar antes el pago."""
+    with freeze_time('2026-04-22 15:00:00'):
+        OrderService.update_status(_make_order(deposit=30000), Order.Status.IN_PRODUCTION)
+
+    result = AnalyticsService.get_kpis(for_date=date(2026, 4, 22))
+
+    assert result['confirmed_deposits'] == 30000
+
+
+@pytest.mark.django_db
 def test_get_kpis_keeps_each_metric_filter_independent():
     """Falla si los KPIs mezclan la fecha o los estados de métricas distintas."""
     requested_date = date(2026, 4, 22)
@@ -242,12 +313,18 @@ def test_get_kpis_keeps_each_metric_filter_independent():
     pending_order = _make_order(status=Order.Status.PENDING_PAYMENT, deposit=140)
     delivered_order = _make_order(status=Order.Status.DELIVERED, deposit=150)
 
-    Order.objects.filter(pk=new_order.pk).update(created_at=requested_day, updated_at=previous_day)
-    Order.objects.filter(pk=confirmed_order.pk).update(created_at=previous_day, updated_at=requested_day)
-    Order.objects.filter(pk=production_order.pk).update(created_at=previous_day, updated_at=requested_day)
-    Order.objects.filter(pk=shipped_order.pk).update(created_at=following_day, updated_at=requested_day)
-    Order.objects.filter(pk=pending_order.pk).update(created_at=previous_day, updated_at=requested_day)
-    Order.objects.filter(pk=delivered_order.pk).update(created_at=previous_day, updated_at=following_day)
+    # When each one was created, paid (the two that are pending were not) and touched for the last time.
+    for order, created_at, paid_at, updated_at in (
+        (new_order, requested_day, None, previous_day),
+        (confirmed_order, previous_day, requested_day, following_day),
+        (production_order, previous_day, requested_day, following_day),
+        (shipped_order, following_day, requested_day, following_day),
+        (pending_order, previous_day, None, requested_day),
+        (delivered_order, previous_day, following_day, requested_day),
+    ):
+        Order.objects.filter(pk=order.pk).update(created_at=created_at, updated_at=updated_at)
+        if paid_at:
+            order.status_history.update(changed_at=paid_at)
 
     result = AnalyticsService.get_kpis(for_date=requested_date)
 
