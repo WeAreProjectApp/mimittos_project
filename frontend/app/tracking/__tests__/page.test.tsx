@@ -17,6 +17,24 @@ import TrackingPage from '../page'
 
 const mockUseSearchParams = useSearchParams as unknown as jest.Mock
 
+const trackedOrder = {
+  order_number: 'MMT-20260420-T001',
+  status: 'in_production',
+  tracking_number: '',
+  shipping_carrier: '',
+  created_at: '2026-04-20T15:00:00Z',
+  updated_at: '2026-04-21T15:00:00Z',
+  payment_status: 'approved',
+  checkout_url: '',
+  customer_name: 'Test Buyer',
+  customer_phone: '',
+  address: 'Test address',
+  city: 'Bogotá',
+  department: 'Cundinamarca',
+  postal_code: '',
+  items: [],
+}
+
 describe('TrackingPage', () => {
   beforeEach(() => {
     jest.clearAllMocks()
@@ -41,5 +59,16 @@ describe('TrackingPage', () => {
     render(<Suspense fallback={null}><TrackingPage /></Suspense>)
 
     expect(await screen.findByTestId('order-access-recovery')).toBeInTheDocument()
+  })
+
+  it('opens the store WhatsApp chat from the order help button', async () => {
+    // Fails if the help button points to any number other than the store's.
+    mockUseSearchParams.mockReturnValue({ get: (key: string) => key === 'order' ? trackedOrder.order_number : null })
+    ;(orderService.trackOrder as jest.Mock).mockResolvedValue(trackedOrder)
+
+    render(<Suspense fallback={null}><TrackingPage /></Suspense>)
+
+    const helpButton = await screen.findByRole('link', { name: 'Escribir por WhatsApp' })
+    expect(helpButton).toHaveAttribute('href', 'https://wa.me/573244790777')
   })
 })
