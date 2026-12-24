@@ -12,7 +12,7 @@ from django.db.migrations.state import ProjectState
 from django.test import override_settings
 from freezegun import freeze_time
 
-from base_feature_app.models import Order, WompiTransaction
+from base_feature_app.models import Order, PaymentAttempt, WompiTransaction
 from base_feature_app.services.wompi_service import (
     ALREADY_PAID,
     MAX_ATTEMPTS,
@@ -207,6 +207,56 @@ def test_no_charge_starts_while_wompi_does_not_answer_about_a_lost_one(payment, 
     assert _refusal(payment) == RESULT_UNKNOWN
 
     assert wompi.references() == []
+
+
+def test_a_try_without_an_answer_does_not_hide_the_approval_of_a_later_one(payment, wompi):
+    """Catches: a paid order left waiting because the question about an earlier try got no answer."""
+    for reference, charge_id in ((_REFERENCE, 'charge-1'), (f'{_REFERENCE}-2', 'charge-2')):
+        wompi.add(charge_id, reference)
+        payment.attempts.create(reference=reference, wompi_id=charge_id)
+    wompi.ends('charge-2', 'APPROVED')
+    wompi.silent_about = ('charge-1',)
+
+    assert not WompiService.refresh_attempts(payment)
+
+    assert outcome(payment)[0] == ('charge-2', 'approved', Order.Status.PAYMENT_CONFIRMED)
+
+
+def test_a_decline_does_not_cancel_while_another_try_has_no_answer(payment, wompi):
+    """Catches: an order cancelled while Wompi may still approve the charge that it did not answer about."""
+    payment.attempts.create(reference=_REFERENCE, wompi_id='charge-1', status='error')
+    wompi.add('charge-2', f'{_REFERENCE}-2', 'DECLINED')
+    payment.attempts.create(reference=f'{_REFERENCE}-2', wompi_id='charge-2')
+    wompi.silent_about = ('charge-1',)
+
+    assert not WompiService.refresh_attempts(payment, cancel_failed=True)
+
+    assert outcome(payment)[0] == ('charge-2', 'declined', Order.Status.PENDING_PAYMENT)
+
+
+def test_a_wompi_that_hangs_is_not_asked_about_every_try(payment, wompi):
+    """Catches: a request cut by the server while each open try of the order waits ten seconds for Wompi."""
+    for suffix in ('', '-2', '-3'):
+        payment.attempts.create(reference=f'{_REFERENCE}{suffix}', status='error')
+    wompi.is_silent = True
+
+    with freeze_time('2026-12-23 15:00:00') as clock:
+        wompi.on_question = lambda: clock.tick(10)
+        assert not WompiService.refresh_attempts(payment)
+
+    assert wompi.questions == 1
+
+
+def test_a_try_that_got_its_number_while_the_shop_searched_is_not_given_up(payment, wompi):
+    """Catches: an event that arrives during the search, and a charge that Wompi has marked as lost all the same."""
+    with freeze_time('2026-12-23 15:00:00') as clock:
+        attempt = payment.attempts.create(reference=_REFERENCE)
+        clock.tick(30 * 60 + 1)
+        wompi.on_question = lambda: PaymentAttempt.objects.filter(pk=attempt.pk).update(wompi_id='charge-1')
+
+        assert WompiService.refresh_attempts(payment)
+
+    assert outcome(payment)[1] == [('charge-1', 'pending')]
 
 
 @pytest.mark.parametrize('status_code', [408, 429, 500])
