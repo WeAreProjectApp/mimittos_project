@@ -97,28 +97,16 @@ def test_optimize_image_output_name_has_jpg_extension(mock_image_module):
     assert result.name == 'photo.jpg'
 
 
-@pytest.mark.django_db
-@patch('PIL.Image')
-def test_optimize_image_converts_rgba_to_rgb(mock_image_module):
-    """optimize_image converts RGBA images to RGB before JPEG compression to avoid mode errors."""
-    rgba_img = MagicMock()
-    rgba_img.mode = 'RGBA'
-    rgba_img.size = (100, 100)
-    rgba_img.save = MagicMock(side_effect=lambda buf, **kw: buf.write(b'x' * 50))
+@pytest.mark.parametrize('mode', ['RGBA', 'LA', 'P'])
+def test_optimize_image_converts_transparent_modes_to_rgb(mode):
+    """A JPEG cannot hold any of these modes: saving one as it comes raises an error."""
+    buffer = io.BytesIO()
+    Image.new('RGBA', (100, 100), (200, 30, 30, 255)).convert(mode).save(buffer, format='PNG')
+    upload = SimpleUploadedFile('huella.png', buffer.getvalue(), content_type='image/png')
 
-    rgb_bg = MagicMock()
-    rgb_bg.mode = 'RGB'
-    rgb_bg.save = MagicMock(side_effect=lambda buf, **kw: buf.write(b'x' * 50))
+    result = Image.open(MediaOptimizationService.optimize_image(upload))
 
-    mock_image_module.open.return_value = rgba_img
-    mock_image_module.new.return_value = rgb_bg
-    mock_image_module.LANCZOS = 1
-
-    file = _make_fake_file()
-    result = MediaOptimizationService.optimize_image(file)
-    mock_image_module.open.assert_called_once()
-    mock_image_module.new.assert_called_once()
-    assert result.content_type == 'image/jpeg'
+    assert (result.format, result.mode) == ('JPEG', 'RGB')
 
 
 @pytest.mark.parametrize(('size', 'expected_size'), [

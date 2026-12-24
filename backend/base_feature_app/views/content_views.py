@@ -15,6 +15,8 @@ from rest_framework.response import Response
 
 from base_feature_app.models import SiteContent
 from base_feature_app.serializers.analytics import SiteContentSerializer
+from base_feature_app.utils.photo_background import on_white
+from base_feature_app.utils.photo_orientation import apply_turn, read_turn
 
 _IMG_MAX = 1400
 _IMG_QUALITY = 82
@@ -71,11 +73,14 @@ def hero_image_upload(request):
         return Response({'detail': 'El archivo debe ser una imagen.'}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
-        img = PILImage.open(file).convert('RGB')
+        img = PILImage.open(file)
+        turn = read_turn(img)
+        img = on_white(img)
         w, h = img.size
         if w > _IMG_MAX or h > _IMG_MAX:
             ratio = min(_IMG_MAX / w, _IMG_MAX / h)
             img = img.resize((round(w * ratio), round(h * ratio)), PILImage.LANCZOS)
+        img = apply_turn(img, turn)
         buf = io.BytesIO()
         img.save(buf, format='JPEG', quality=_IMG_QUALITY, optimize=True)
         buf.seek(0)

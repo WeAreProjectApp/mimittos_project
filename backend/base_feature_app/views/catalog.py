@@ -15,6 +15,8 @@ from base_feature_app.serializers.catalog import (
     PeluchListSerializer, PeluchDetailSerializer, PeluchCreateUpdateSerializer,
     CategorySerializer, GlobalSizeSerializer, GlobalColorSerializer,
 )
+from base_feature_app.utils.photo_background import on_white
+from base_feature_app.utils.photo_orientation import apply_turn, read_turn
 from django_attachments.models import Attachment
 
 _IMG_MAX = 1400
@@ -23,14 +25,16 @@ _IMG_MAX_BYTES = 5 * 1024 * 1024  # 5 MB
 
 
 def _optimize_image(file) -> InMemoryUploadedFile:
-    """Resize to max 1400×1400 and re-encode as JPEG at quality 82."""
+    """Resize to max 1400×1400, turn it upright, put it on white and re-encode as JPEG at quality 82."""
     img = Image.open(file)
-    img = img.convert('RGB')  # drop alpha, unify mode
+    turn = read_turn(img)
+    img = on_white(img)
 
     w, h = img.size
     if w > _IMG_MAX or h > _IMG_MAX:
         ratio = min(_IMG_MAX / w, _IMG_MAX / h)
         img = img.resize((round(w * ratio), round(h * ratio)), Image.LANCZOS)
+    img = apply_turn(img, turn)
 
     buf = io.BytesIO()
     img.save(buf, format='JPEG', quality=_IMG_QUALITY, optimize=True)
