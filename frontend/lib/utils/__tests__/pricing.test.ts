@@ -8,6 +8,13 @@ describe('roundToHundred', () => {
   it('leaves a multiple of 100 unchanged', () => {
     expect(roundToHundred(80000)).toBe(80000)
   })
+
+  it.each([
+    [4250, 4200], [4350, 4400], [14250, 14200], [17750, 17800], [850, 800],
+  ])('rounds the tie %i to %i, as the server does', (value, rounded) => {
+    // Fails if the cart shows an amount that is not the one charged. test_order_service.py holds the same table.
+    expect(roundToHundred(value)).toBe(rounded)
+  })
 })
 
 describe('computeDeposit', () => {
