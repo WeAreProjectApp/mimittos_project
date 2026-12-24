@@ -188,6 +188,16 @@ describe('PeluchDetailPage', () => {
     })
   })
 
+  it('shows the plush when only its reviews fail to load', async () => {
+    // Fails if a problem with the reviews hides a plush that can be bought.
+    mockPeluchService.getPeluchBySlug.mockResolvedValue(mockPeluchDetail)
+    mockPeluchService.getReviews.mockRejectedValue(new Error('Network error'))
+    render(<PeluchDetailPage />)
+
+    expect(await screen.findByRole('heading', { name: 'Osito Coral' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Agregar/i })).toBeEnabled()
+  })
+
   it('renders add to cart button', async () => {
     mockPeluchService.getPeluchBySlug.mockResolvedValue(mockPeluchDetail)
     render(<PeluchDetailPage />)
