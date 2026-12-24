@@ -38,6 +38,18 @@ def sale(product):
     return s
 
 
+@pytest.fixture
+def sale_payload(product):
+    return {
+        'email': 'buyer@example.com',
+        'address': 'Addr',
+        'city': 'City',
+        'state': 'State',
+        'postal_code': '123',
+        'sold_products': [{'product_id': product.id, 'quantity': 1}],
+    }
+
+
 @pytest.mark.django_db
 def test_sale_detail_requires_staff(api_client, sale):
     response = api_client.get(reverse('sale-detail', kwargs={'sale_id': sale.id}))
@@ -56,17 +68,22 @@ def test_user_detail_requires_staff(api_client):
 
 
 @pytest.mark.django_db
-def test_create_sale_returns_201_with_valid_payload(api_client, product):
-    payload = {
-        'email': 'buyer@example.com',
-        'address': 'Addr',
-        'city': 'City',
-        'state': 'State',
-        'postal_code': '123',
-        'sold_products': [{'product_id': product.id, 'quantity': 1}],
-    }
+@pytest.mark.parametrize(('caller', 'detail'), [
+    ('api_client', 'Authentication required.'),
+    ('authenticated_client', 'Admin access required.'),
+])
+def test_create_sale_requires_staff(request, caller, detail, sale_payload):
+    """Fails if this endpoint does not ask for the same as the rest of the sales ones."""
+    response = request.getfixturevalue(caller).post(reverse('create-sale'), sale_payload, format='json')
 
-    response = api_client.post(reverse('create-sale'), payload, format='json')
+    assert response.status_code == status.HTTP_403_FORBIDDEN
+    assert response.json() == {'detail': detail}
+    assert Sale.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_create_sale_returns_201_with_valid_payload(admin_client, sale_payload):
+    response = admin_client.post(reverse('create-sale'), sale_payload, format='json')
 
     assert response.status_code == status.HTTP_201_CREATED
     assert Sale.objects.count() == 1

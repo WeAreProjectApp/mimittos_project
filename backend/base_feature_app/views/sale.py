@@ -8,7 +8,7 @@ from base_feature_app.serializers import SaleSerializer
 @permission_classes([AllowAny])
 def create_sale(request):
     """
-    Create a new sale with the provided data.
+    Create a new sale with the provided data. Staff only, like the rest of the sales endpoints.
 
     Args:
         request (HttpRequest): The request object containing the data for the sale.
@@ -16,6 +16,12 @@ def create_sale(request):
     Returns:
         Response: A response object containing the serialized sale data or errors.
     """
+    if not request.user.is_authenticated:
+        return Response({'detail': 'Authentication required.'}, status=status.HTTP_403_FORBIDDEN)
+
+    if not request.user.is_staff:
+        return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
+
     if request.method == 'POST':
         serializer = SaleSerializer(data=request.data)
         if serializer.is_valid():
