@@ -27,6 +27,11 @@ def automated_email_wait(order: Order) -> timedelta:
     return max(allowed_at - timezone.now(), timedelta(0))
 
 
+def shipping_email_wait(order: Order) -> timedelta:
+    """Like any other, unless the email carries the tracking number: that one leaves at once."""
+    return timedelta(0) if order.tracking_number else automated_email_wait(order)
+
+
 def _can_send_automated_email(order: Order) -> bool:
     return not automated_email_wait(order)
 
@@ -148,10 +153,10 @@ class NotificationService:
     def notify_order_shipped(order: Order, *, number_added: bool = False, read_at: datetime | None = None) -> bool:
         """Tell the customer that the order is on its way.
 
-        With `number_added`, the shop saved the tracking number after shipping it. That email does
-        not wait for the next day: the one before it promised the number.
+        With the tracking number in it, the email does not wait for the next day. With `number_added`,
+        the shop saved that number after shipping the order.
         """
-        if not number_added and not _can_send_automated_email(order):
+        if shipping_email_wait(order):
             return False
         heading = 'Esta es la guía de tu peluche' if number_added else 'Tu peluche está en camino'
         subject = (

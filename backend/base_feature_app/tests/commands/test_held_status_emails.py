@@ -39,6 +39,14 @@ def shipped_order(db):
 
 
 @pytest.fixture
+def shipped_without_number(shipped_order):
+    """Return the same order, shipped before the shop has its tracking number."""
+    Order.objects.filter(pk=shipped_order.pk).update(tracking_number='', shipping_carrier='')
+    shipped_order.refresh_from_db()
+    return shipped_order
+
+
+@pytest.fixture
 def choose_status(db, django_capture_on_commit_callbacks):
     """Return what the panel does when someone chooses a status at a given moment."""
     def choose(order, status, at):
@@ -70,39 +78,52 @@ def run_due_emails(queue, at):
             queue.enqueue(task).get()
 
 
-def test_shipping_email_that_comes_too_soon_is_queued_for_its_turn(shipped_order, email_queue, mailoutbox):
-    """The order keeps its one email a day, and the shipping one is not thrown away."""
+def test_shipping_email_with_the_number_leaves_at_once(shipped_order, email_queue, mailoutbox):
+    """The customer gets the tracking number when the parcel leaves, even if another email went out that day."""
     with freeze_time(SHIPPED_AT):
         tasks.send_order_shipped_email(shipped_order.id)
 
-    # Bug it catches: a tracking number that never reaches the customer.
+    # Bug it catches: a tracking number that arrives a day later, perhaps after the parcel.
+    assert [message.to for message in mailoutbox] == [[shipped_order.customer_email]]
+    assert 'Guía: GUIA-7777 — Servientrega' in mailoutbox[0].body
+    assert email_queue.scheduled() == []
+
+
+def test_shipping_email_that_comes_too_soon_is_queued_for_its_turn(shipped_without_number, email_queue, mailoutbox):
+    """Without a tracking number to tell, the order keeps its one email a day, and this one is not thrown away."""
+    with freeze_time(SHIPPED_AT):
+        tasks.send_order_shipped_email(shipped_without_number.id)
+
+    # Bug it catches: a customer who never hears that the parcel left.
     assert mailoutbox == []
     assert [(task.name, task.args, task.eta) for task in email_queue.scheduled()] == [
-        ('send_order_shipped_email', (shipped_order.id,), NEXT_TURN.replace(tzinfo=None)),
+        ('send_order_shipped_email', (shipped_without_number.id,), NEXT_TURN.replace(tzinfo=None)),
     ]
 
 
-def test_held_shipping_email_is_sent_when_its_turn_comes(shipped_order, email_queue, mailoutbox):
-    """Exactly a day after the previous email, the customer gets the tracking number."""
+def test_held_shipping_email_is_sent_when_its_turn_comes(shipped_without_number, email_queue, mailoutbox):
+    """Exactly a day after the previous email, the customer hears that the parcel left."""
     with freeze_time(SHIPPED_AT):
-        tasks.send_order_shipped_email(shipped_order.id)
+        tasks.send_order_shipped_email(shipped_without_number.id)
 
     run_due_emails(email_queue, at=NEXT_TURN)
 
     # Bug it catches: an email that comes back from the queue and is thrown away at the last step.
-    assert [message.to for message in mailoutbox] == [[shipped_order.customer_email]]
-    assert 'Guía: GUIA-7777 — Servientrega' in mailoutbox[0].body
+    assert [message.to for message in mailoutbox] == [[shipped_without_number.customer_email]]
+    assert 'La guía estará disponible pronto.' in mailoutbox[0].body
 
 
-def test_held_email_waits_again_when_its_task_wakes_up_early(shipped_order, email_queue, mailoutbox):
-    """A second of difference between two clocks does not cost the customer the tracking number."""
+def test_held_email_waits_again_when_its_task_wakes_up_early(shipped_without_number, email_queue, mailoutbox):
+    """A second of difference between two clocks does not cost the customer the email."""
     with freeze_time(NEXT_TURN - timedelta(seconds=1)):
-        tasks.send_order_shipped_email.call_local(shipped_order.id, previous_email_at=PRODUCTION_EMAIL_SENT_AT)
+        tasks.send_order_shipped_email.call_local(
+            shipped_without_number.id, previous_email_at=PRODUCTION_EMAIL_SENT_AT,
+        )
 
     run_due_emails(email_queue, at=NEXT_TURN)
 
     # Bug it catches: an email taken for a repeated one only because it woke up a moment too soon.
-    assert [message.to for message in mailoutbox] == [[shipped_order.customer_email]]
+    assert [message.to for message in mailoutbox] == [[shipped_without_number.customer_email]]
 
 
 @pytest.mark.parametrize('time_after_the_save', [
@@ -110,19 +131,19 @@ def test_held_email_waits_again_when_its_task_wakes_up_early(shipped_order, emai
     pytest.param(None, id='emptied-by-hand'),
 ])
 def test_held_email_survives_a_save_in_the_django_admin(
-    shipped_order, email_queue, mailoutbox, time_after_the_save,
+    shipped_without_number, email_queue, mailoutbox, time_after_the_save,
 ):
     """The form of the Django admin writes back the time of the previous email, and nobody sent one."""
-    order = Order.objects.filter(pk=shipped_order.pk)
+    order = Order.objects.filter(pk=shipped_without_number.pk)
     order.update(last_automated_email_at=PRODUCTION_EMAIL_SENT_AT + timedelta(microseconds=654321))
     with freeze_time(SHIPPED_AT):
-        tasks.send_order_shipped_email(shipped_order.id)
+        tasks.send_order_shipped_email(shipped_without_number.id)
     order.update(last_automated_email_at=time_after_the_save)
 
     run_due_emails(email_queue, at=NEXT_TURN + timedelta(seconds=1))
 
-    # Bug it catches: a tracking number lost because someone added the carrier in the Django admin.
-    assert [message.to for message in mailoutbox] == [[shipped_order.customer_email]]
+    # Bug it catches: an email lost because someone added the carrier in the Django admin.
+    assert [message.to for message in mailoutbox] == [[shipped_without_number.customer_email]]
 
 
 @pytest.mark.parametrize('new_status', [Order.Status.SHIPPED, Order.Status.CANCELLED])
