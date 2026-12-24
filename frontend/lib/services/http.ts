@@ -12,16 +12,6 @@ export const api = axios.create({
 
 type SessionRequestConfig = InternalAxiosRequestConfig & { _retry?: boolean; _authRefreshToken?: string | null };
 
-api.interceptors.request.use((config) => {
-  (config as SessionRequestConfig)._authRefreshToken = getRefreshToken();
-  const token = getAccessToken();
-  if (token) {
-    config.headers = config.headers ?? {};
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
-
 type RefreshResult = { kind: 'success'; access: string } | { kind: 'failed' } | { kind: 'superseded' };
 let pendingRefresh: { refresh: string; promise: Promise<RefreshResult> } | null = null;
 
@@ -40,6 +30,51 @@ const refreshAccessToken = async (refresh: string): Promise<RefreshResult> => {
   }
 };
 
+// Requests of one session share a single renewal.
+const renewSession = async (refresh: string): Promise<RefreshResult> => {
+  if (pendingRefresh?.refresh !== refresh) {
+    pendingRefresh = { refresh, promise: refreshAccessToken(refresh) };
+  }
+  const record = pendingRefresh;
+  const result = await record.promise;
+  if (pendingRefresh === record) pendingRefresh = null;
+  return result;
+};
+
+// Renew slightly early so a token does not expire on its way to the server.
+const EXPIRY_MARGIN_SECONDS = 30;
+
+const hasExpired = (token: string): boolean => {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof payload.exp === 'number' && payload.exp - EXPIRY_MARGIN_SECONDS <= Date.now() / 1000;
+  } catch {
+    // Leave a token this code cannot read for the server to judge.
+    return false;
+  }
+};
+
+const authorize = (config: SessionRequestConfig, refresh: string | null, access: string | null) => {
+  config._authRefreshToken = refresh;
+  if (access) {
+    config.headers = config.headers ?? {};
+    config.headers.Authorization = `Bearer ${access}`;
+  }
+  return config;
+};
+
+api.interceptors.request.use((config) => {
+  const refresh = getRefreshToken();
+  const access = getAccessToken();
+  // The server reads an expired token as an anonymous visitor: it answers "not valid"
+  // or 403 instead of 401, so the session has to be renewed before the request leaves.
+  if (!refresh || !access || !hasExpired(access)) return authorize(config, refresh, access);
+  return renewSession(refresh).then((result) => {
+    if (result.kind === 'superseded') throw new Error('The session changed before the request was sent.');
+    return result.kind === 'success' ? authorize(config, refresh, result.access) : authorize(config, null, null);
+  });
+});
+
 api.interceptors.response.use(
   (response) => response,
   async (error) => {
@@ -56,12 +91,7 @@ api.interceptors.response.use(
     if (!refresh || getRefreshToken() !== refresh) return Promise.reject(error);
     originalRequest._retry = true;
 
-    if (pendingRefresh?.refresh !== refresh) {
-      pendingRefresh = { refresh, promise: refreshAccessToken(refresh) };
-    }
-    const record = pendingRefresh;
-    const result = await record.promise;
-    if (pendingRefresh === record) pendingRefresh = null;
+    const result = await renewSession(refresh);
 
     if (result.kind === 'superseded') return Promise.reject(error);
     if (result.kind === 'failed') {
