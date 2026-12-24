@@ -28,6 +28,53 @@ describe('TrackingPage', () => {
     expect(screen.getByPlaceholderText(/PELUCH-20260420-XXXX/i)).toBeInTheDocument()
   })
 
+  const openOrder = (state: { status: string; payment_status: string; checkout_url?: string }) => {
+    mockUseSearchParams.mockReturnValue({ get: (key: string) => key === 'order' ? 'ORD-UNPAID' : null })
+    ;(orderService.trackOrder as jest.Mock).mockResolvedValue({
+      order_number: 'ORD-UNPAID',
+      tracking_number: '',
+      shipping_carrier: '',
+      checkout_url: '',
+      created_at: '2026-04-20T15:00:00Z',
+      updated_at: '2026-04-21T15:00:00Z',
+      customer_name: 'Test Buyer',
+      address: 'Test address',
+      city: 'Bogotá',
+      department: 'Cundinamarca',
+      items: [],
+      ...state,
+    })
+    render(<Suspense fallback={null}><TrackingPage /></Suspense>)
+  }
+
+  // The statuses are the ones that the server sends, in lower case.
+  it.each([
+    { payment: 'has not arrived', state: { status: 'pending_payment', payment_status: 'pending' }, notice: 'Tu pago aún no ha sido confirmado.' },
+    { payment: 'was rejected', state: { status: 'cancelled', payment_status: 'declined' }, notice: 'Tu método de pago fue rechazado. Intenta con otro método o contacta a tu banco.' },
+    { payment: 'failed', state: { status: 'cancelled', payment_status: 'error' }, notice: 'Ocurrió un error al procesar tu pago. Por favor intenta de nuevo.' },
+  ])('says that the payment $payment', async ({ state, notice }) => {
+    // Fails if the customer looks the order up and nothing says that it was not paid.
+    openOrder(state)
+
+    expect(await screen.findByText(notice)).toBeInTheDocument()
+  })
+
+  it('does not call rejected the payment of an order in production', async () => {
+    // Fails if someone who paid by transfer, after a declined card, reads that nothing was paid.
+    openOrder({ status: 'in_production', payment_status: 'declined' })
+
+    expect(await screen.findByText('ORD-UNPAID', { selector: 'h3' })).toBeInTheDocument()
+    expect(screen.queryByText('Pago rechazado')).not.toBeInTheDocument()
+  })
+
+  it('does not offer to pay a cancelled order', async () => {
+    // Fails if an old payment link charges someone for an order that nobody will make.
+    openOrder({ status: 'cancelled', payment_status: 'declined', checkout_url: 'https://checkout.wompi.co/l/old' })
+
+    expect(await screen.findByText('Este pedido fue cancelado.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Intentar de nuevo' })).not.toBeInTheDocument()
+  })
+
   it('renders the Seguimiento section heading', () => {
     render(<Suspense fallback={null}><TrackingPage /></Suspense>)
     expect(screen.getByText('Seguimiento')).toBeInTheDocument()
