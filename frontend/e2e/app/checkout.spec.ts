@@ -18,7 +18,7 @@ test.describe('Checkout Flow', () => {
         { ...common, peluch_id: 1, peluch_slug: 'osito-coral', title: 'Osito Coral', quantity: 2 },
         { ...common, peluch_id: 2, peluch_slug: 'conejo-lila', title: 'Conejo Lila', quantity: 10 },
       ]
-      const quantityMessage = 'Ensure this value is less than or equal to 10.'
+      const quantityMessage = 'Puedes pedir hasta 10 unidades de este peluche.'
       const responses = [
         { status: 400, json: { items: { 1: { quantity: [quantityMessage] } } } },
         { status: 201, json: {

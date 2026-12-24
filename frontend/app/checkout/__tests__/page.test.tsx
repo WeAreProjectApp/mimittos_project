@@ -269,7 +269,7 @@ describe('CheckoutPage', () => {
   })
 
   const cartValidationFields = [
-    { field: 'quantity', message: 'Ensure this value is less than or equal to 10.' },
+    { field: 'quantity', message: 'Puedes pedir hasta 10 unidades de este peluche.' },
     { field: 'peluch_id', message: 'Peluche no encontrado.' },
     { field: 'size_id', message: 'Este tamaño no está disponible para este peluche.' },
     { field: 'color_id', message: 'Este color no está disponible para este peluche.' },
@@ -310,7 +310,7 @@ describe('CheckoutPage', () => {
     const failedItem = { ...peluchItem, quantity: 11 }
     setCartState({ items: [failedItem], clearCart })
     mockOrderService.createOrder.mockRejectedValueOnce({ response: { data: { items: { 0: {
-      quantity: ['Ensure this value is less than or equal to 10.'],
+      quantity: ['Puedes pedir hasta 10 unidades de este peluche.'],
       audio_media_id: [AUDIO_RETRY_MESSAGE],
     } } } } })
 

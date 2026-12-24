@@ -58,7 +58,7 @@ def test_create_order_keys_removed_media_error_by_failing_line_index(api_client)
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(('field', 'invalid_value', 'message'), [
-    ('quantity', 11, 'Ensure this value is less than or equal to 10.'),
+    ('quantity', 11, 'Puedes pedir hasta 10 unidades de este peluche.'),
     ('peluch_id', 999999, 'Peluche no encontrado.'),
     ('size_id', 999999, 'Tamaño no válido.'),
     ('color_id', 999999, 'Color no válido.'),
