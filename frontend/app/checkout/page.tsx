@@ -97,8 +97,10 @@ export default function CheckoutPage() {
       })
       storeOrderAccess(result.order_number, result)
       const guestParam = result.is_guest ? '&guest=1' : ''
+      // The button stays off until the payment page opens: another tap would create another order.
       router.push(`/payment?order=${result.order_number}&amount=${result.amount_paid_now}${guestParam}`)
     } catch (err: unknown) {
+      setLoading(false)
       const data = (err as { response?: { data?: { detail?: string; non_field_errors?: string[]; items?: Record<string, string | string[]>[] } } })?.response?.data
       const mediaErrors: Record<number, string[]> = {}
       if (Array.isArray(data?.items)) {
@@ -114,8 +116,6 @@ export default function CheckoutPage() {
       setError(Object.keys(mediaErrors).length
         ? 'Actualiza los archivos de los productos indicados para continuar. Tu carrito se conserva.'
         : data?.detail || data?.non_field_errors?.[0] || 'No pudimos completar el pedido. Por favor intenta de nuevo.')
-    } finally {
-      setLoading(false)
     }
   }
 
