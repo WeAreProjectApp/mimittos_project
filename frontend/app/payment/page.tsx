@@ -3,7 +3,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Suspense, useCallback, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
 
 import { paymentService, type AcceptanceTokens, type PaymentInfo, type PseBank } from '@/lib/services/paymentService'
 import OrderAccessRecovery from '@/components/orders/OrderAccessRecovery'
@@ -95,6 +95,16 @@ function formatExpiry(raw: string) {
   const digits = raw.replace(/\D/g, '').slice(0, 4)
   if (digits.length > 2) return digits.slice(0, 2) + '/' + digits.slice(2)
   return digits
+}
+
+/** A text that Wompi asks to accept: a link when its address came, and plain words when it did not. */
+function WompiText({ href, children }: { href?: string; children: ReactNode }) {
+  if (!href) return <>{children}</>
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--coral)', textDecoration: 'underline' }}>
+      {children}
+    </a>
+  )
 }
 
 function PaymentContent() {
@@ -495,21 +505,13 @@ function PaymentContent() {
           </div>
         )}
 
-        {/* Paying accepts both texts of Wompi, so both are linked */}
-        {acceptance?.acceptance_permalink && (
+        {/* Paying accepts both texts of Wompi, so both are always named */}
+        {acceptance && (
           <p style={{ fontSize: 11, color: 'var(--gray-warm)', textAlign: 'center', marginBottom: 10, lineHeight: 1.5 }}>
             Al pagar aceptas los{' '}
-            <a href={acceptance.acceptance_permalink} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--coral)', textDecoration: 'underline' }}>
-              términos y condiciones de Wompi
-            </a>
-            {acceptance.personal_auth_permalink && (
-              <>
-                {' '}y la{' '}
-                <a href={acceptance.personal_auth_permalink} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--coral)', textDecoration: 'underline' }}>
-                  autorización para el tratamiento de tus datos personales
-                </a>
-              </>
-            )}
+            <WompiText href={acceptance.acceptance_permalink}>términos y condiciones de Wompi</WompiText>
+            {' '}y su{' '}
+            <WompiText href={acceptance.personal_auth_permalink}>autorización para el tratamiento de tus datos personales</WompiText>
           </p>
         )}
 

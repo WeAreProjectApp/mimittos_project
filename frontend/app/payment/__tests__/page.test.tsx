@@ -103,20 +103,24 @@ describe('PaymentPage', () => {
     expect(terms).toHaveAttribute('href', 'https://wompi.co/terms')
     expect(personalData).toHaveAttribute('href', 'https://wompi.co/personal-data')
     expect(terms.parentElement).toHaveTextContent(
-      'Al pagar aceptas los términos y condiciones de Wompi y la autorización para el tratamiento de tus datos personales',
+      'Al pagar aceptas los términos y condiciones de Wompi y su autorización para el tratamiento de tus datos personales',
     )
   })
 
-  it('does not offer a link that goes nowhere when Wompi sends only the first text', async () => {
-    // Fails if a missing address becomes a link to the same page.
-    mockGetAcceptanceTokens.mockResolvedValue({
-      acceptance_token: 'tok-acc', acceptance_permalink: 'https://wompi.co/terms', personal_auth_token: 'tok-personal', personal_auth_permalink: '',
-    })
+  it.each([
+    { missing: 'terms', addresses: { acceptance_permalink: '', personal_auth_permalink: 'https://wompi.co/personal-data' }, linked: 'autorización para el tratamiento de tus datos personales', plain: 'términos y condiciones de Wompi' },
+    { missing: 'authorization', addresses: { acceptance_permalink: 'https://wompi.co/terms', personal_auth_permalink: '' }, linked: 'términos y condiciones de Wompi', plain: 'autorización para el tratamiento de tus datos personales' },
+  ])('names both texts when the address of the $missing did not come', async ({ addresses, linked, plain }) => {
+    // Fails if the buyer accepts a text that the page does not name, or if a missing address becomes a link to the same page.
+    mockGetAcceptanceTokens.mockResolvedValue({ acceptance_token: 'tok-acc', personal_auth_token: 'tok-personal', ...addresses })
     render(<Suspense fallback={null}><PaymentPage /></Suspense>)
 
-    const terms = await screen.findByRole('link', { name: 'términos y condiciones de Wompi' })
+    const link = await screen.findByRole('link', { name: linked })
 
-    expect(terms.parentElement).toHaveTextContent(/^Al pagar aceptas los términos y condiciones de Wompi$/)
+    expect(link.parentElement).toHaveTextContent(
+      'Al pagar aceptas los términos y condiciones de Wompi y su autorización para el tratamiento de tus datos personales',
+    )
+    expect(screen.queryByRole('link', { name: plain })).not.toBeInTheDocument()
   })
 
   it('renders Wompi security text', async () => {
