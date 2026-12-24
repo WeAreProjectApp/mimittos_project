@@ -1,6 +1,6 @@
 'use client'
 
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
 import { FormEvent, Suspense, useEffect, useRef, useState } from 'react'
@@ -8,17 +8,17 @@ import ReCAPTCHA from 'react-google-recaptcha'
 
 import { useAuthStore } from '@/lib/stores/authStore'
 import { api } from '@/lib/services/http'
+import { takeSignUpEmail } from '@/lib/utils/signUpEmail'
 
 function SignUpContent() {
   const router = useRouter()
-  const searchParams = useSearchParams()
   const { signUp, verifyRegistration, resendVerification } = useAuthStore()
 
   const [step, setStep] = useState<'form' | 'verify'>('form')
   const [pendingEmail, setPendingEmail] = useState('')
 
   // form fields
-  const [email, setEmail] = useState(searchParams.get('email') ?? '')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [firstName, setFirstName] = useState('')
@@ -37,6 +37,11 @@ function SignUpContent() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const recaptchaRef = useRef<ReCAPTCHA>(null)
+
+  useEffect(() => {
+    const kept = takeSignUpEmail()
+    if (kept) setEmail(kept)
+  }, [])
 
   const pwStrength = (() => {
     let s = 0

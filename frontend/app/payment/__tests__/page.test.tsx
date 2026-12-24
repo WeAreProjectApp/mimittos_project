@@ -236,6 +236,23 @@ describe('PaymentPage', () => {
       await act(async () => {})
     }
 
+    it('opens the confirmation of a guest with nothing but the order', async () => {
+      // Fails if the address of the next page carries data of the buyer.
+      // quality: allow-mock-only (the router is the only place where that address can be read)
+      const user = userEvent.setup()
+      const push = jest.fn()
+      mockUseRouter.mockReturnValue({ push, replace: jest.fn() })
+      mockUseSearchParams.mockReturnValue({ get: (key: string) => ({ order: 'ORD-001', guest: '1' } as Record<string, string>)[key] ?? null })
+      mockProcessNequi.mockResolvedValue({ status: 'APPROVED', redirect_url: '', wompi_id: 'wompi-nequi-1' })
+      render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+      await user.click(await screen.findByRole('button', { name: /Nequi/i }))
+      await user.click(screen.getByRole('button', { name: /^Pagar/ }))
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith('/order-confirmed?order=ORD-001&confirmed=1&guest=1'))
+      await act(async () => {})
+    })
+
     it('keeps the pay button off while the next page opens', async () => {
       // Fails if another tap on a slow phone can start a second payment.
       await payWithNequi()

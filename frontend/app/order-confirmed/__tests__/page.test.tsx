@@ -1,10 +1,11 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Suspense, type ComponentType } from 'react'
 
 jest.mock('next/navigation', () => ({ __esModule: true, useSearchParams: jest.fn() }))
 import { paymentService, type PaymentInfo } from '@/lib/services/paymentService'
 import { useCartStore } from '@/lib/stores/cartStore'
+import { takeSignUpEmail } from '@/lib/utils/signUpEmail'
 
 let OrderConfirmedPage: ComponentType
 
@@ -122,6 +123,20 @@ describe('OrderConfirmedPage', () => {
 
     expect(await screen.findByRole('link', { name: 'Volver al carrito' })).toHaveAttribute('href', '/cart')
     expect(screen.queryByRole('link', { name: 'Intentar de nuevo' })).not.toBeInTheDocument()
+  })
+
+  it('sends a guest to sign up with the email of the order kept in the tab', async () => {
+    // Fails if the address of the sign-up page carries the email, or if the buyer has to type it again.
+    mockedNavigation.useSearchParams.mockReturnValue({ get: (key: string) => ({ order: 'ORD-001', guest: '1' }[key] ?? null) })
+    mockGetInfo.mockResolvedValue({ ...paymentInfo, status: 'approved' })
+    render(<Suspense fallback={null}><OrderConfirmedPage /></Suspense>)
+    const link = await screen.findByRole('link', { name: /Crear cuenta/ })
+    link.addEventListener('click', (event) => event.preventDefault()) // The test browser cannot open pages.
+
+    fireEvent.click(link)
+
+    expect(link).toHaveAttribute('href', '/sign-up')
+    expect(takeSignUpEmail()).toBe('buyer@example.com')
   })
 
   it('retains the cart after an access-required response', async () => {

@@ -247,9 +247,6 @@ function PaymentContent() {
 
       const confirmedParam = result.status === 'APPROVED' ? '&confirmed=1' : ''
       const guestParam = isGuest ? '&guest=1' : ''
-      const emailParam = isGuest && info?.customer_email
-        ? `&email=${encodeURIComponent(info.customer_email)}`
-        : ''
 
       if (result.status === 'APPROVED' || result.status === 'PENDING') {
         // The button stays off until the next page opens: another tap would start another payment.
@@ -257,7 +254,7 @@ function PaymentContent() {
         if (result.redirect_url) {
           window.location.href = result.redirect_url
         } else {
-          router.push(`/order-confirmed?order=${orderNumber}${confirmedParam}${guestParam}${emailParam}`)
+          router.push(`/order-confirmed?order=${orderNumber}${confirmedParam}${guestParam}`)
         }
       } else {
         const reason = result.status_message
