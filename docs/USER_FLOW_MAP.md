@@ -57,6 +57,7 @@ Use this document to understand each flow's steps, branching conditions, role re
 | `payment-page-display` | Payment Page | payment | P1 | shared | `/payment` |
 | `order-confirmed-display` | Order Confirmed | payment | P1 | shared | `/order-confirmed` |
 | `review-submit` | Submit Review | reviews | P2 | user | `/peluches/[slug]` |
+| `backoffice-navigation` | Responsive Backoffice Navigation | backoffice | P3 | staff | `/backoffice`, `/backoffice/pedidos` |
 | `backoffice-login` | Staff Sign-In | backoffice | P2 | staff | `/sign-in` |
 | `backoffice-dashboard-display` | Backoffice Dashboard | backoffice | P2 | staff | `/backoffice` |
 | `backoffice-order-management` | Order Management | backoffice | P2 | staff | `/backoffice/pedidos` |
@@ -825,6 +826,19 @@ denial stops further status checks and returns to recovery.
 ---
 
 ## Backoffice Module (Extended)
+
+### backoffice-navigation
+
+Staff sees a drawer below 1024 px and a fixed 220 px sidebar at larger widths.
+The drawer opens through **Abrir menú**, exposes the six administrative links and
+closes after navigating to Pedidos or tapping outside. Content uses the full width
+with a closed drawer, and rotation portrait → landscape → portrait preserves usable
+navigation without a residual overlay.
+
+Checked at 412×915, 835×1194, 1195×835, 1440×900 and 2560×1440, plus rotation.
+Escape handling, focus return and touch-target size are not covered here.
+
+---
 
 ### backoffice-login
 
