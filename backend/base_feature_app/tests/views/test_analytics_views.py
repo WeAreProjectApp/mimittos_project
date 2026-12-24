@@ -3,9 +3,11 @@ import csv
 from io import StringIO
 
 import pytest
+from freezegun import freeze_time
 from rest_framework.test import APIClient
 
 from base_feature_app.models import Order, PageView
+from base_feature_app.tests.factories import OrderFactory
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -149,6 +151,17 @@ def test_analytics_dashboard_returns_400_for_invalid_date(admin_client):
     assert response.status_code == 400
 
 
+@pytest.mark.django_db
+def test_analytics_dashboard_without_dates_is_the_month_of_the_shop(admin_client):
+    """Fails if on the last night of a month it comes out empty, because the server is already in the next one."""
+    with freeze_time('2026-04-10 15:00:00'):
+        OrderFactory()
+    with freeze_time('2026-05-01 01:30:00'):  # 8:30 p. m. of April 30 in Bogota
+        response = admin_client.get('/api/analytics/dashboard/')
+
+    assert response.json()['total_orders'] == 1
+
+
 # ---------------------------------------------------------------------------
 # GET /api/analytics/export/orders/ — CSV export
 # ---------------------------------------------------------------------------
@@ -170,6 +183,15 @@ def test_export_orders_returns_403_for_anonymous(api_client):
 def test_export_orders_returns_400_for_invalid_date(admin_client):
     response = admin_client.get('/api/analytics/export/orders/?date_from=bad-date')
     assert response.status_code == 400
+
+
+@pytest.mark.django_db
+def test_export_orders_without_dates_is_the_month_of_the_shop(admin_client):
+    """Fails if on the last night of a month the file is the one of the next month, still empty."""
+    with freeze_time('2026-05-01 01:30:00'):  # 8:30 p. m. of April 30 in Bogota
+        response = admin_client.get('/api/analytics/export/orders/')
+
+    assert response['Content-Disposition'] == 'attachment; filename="pedidos-2026-04-01-2026-04-30.csv"'
 
 
 @pytest.mark.django_db
