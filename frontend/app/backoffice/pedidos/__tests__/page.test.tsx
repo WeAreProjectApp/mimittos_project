@@ -257,7 +257,37 @@ describe('PedidosAdminPage', () => {
     await user.type(trackingInput, 'GUIA-7777')
     await user.click(screen.getByRole('button', { name: '✓' }))
 
-    await waitFor(() => expect(mockUpdateTracking).toHaveBeenCalledWith('MIM-001', 'GUIA-7777'))
+    // Without a carrier nothing is sent for it, so the server keeps the one it already had.
+    await waitFor(() => expect(mockUpdateTracking).toHaveBeenCalledWith('MIM-001', 'GUIA-7777', undefined))
+  })
+
+  it('submits the carrier next to the tracking number', async () => {
+    // Fails if customers get a tracking number without knowing which company to ask.
+    mockListOrders.mockResolvedValueOnce(ordersPage([sampleOrder]))
+    const user = userEvent.setup()
+    render(<PedidosAdminPage />)
+
+    await user.type(await screen.findByPlaceholderText('Transportadora...'), 'Servientrega')
+    await user.type(screen.getByPlaceholderText('Guía...'), 'GUIA-7777')
+    await user.click(screen.getByRole('button', { name: '✓' }))
+
+    await waitFor(() => expect(mockUpdateTracking).toHaveBeenCalledWith('MIM-001', 'GUIA-7777', 'Servientrega'))
+    expect(screen.getByPlaceholderText('Transportadora...')).toHaveValue('')
+  })
+
+  it('asks for the tracking number when only the carrier is typed', async () => {
+    // Fails if staff believe that the carrier was saved when nothing was sent.
+    mockListOrders.mockResolvedValueOnce(ordersPage([sampleOrder]))
+    const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {})
+    const user = userEvent.setup()
+    render(<PedidosAdminPage />)
+
+    await user.type(await screen.findByLabelText('Transportadora'), 'Servientrega')
+    await user.click(screen.getByRole('button', { name: '✓' }))
+
+    expect(alertSpy).toHaveBeenCalledWith('Escribe también el número de guía para guardar la transportadora.')
+    expect(mockUpdateTracking).toHaveBeenCalledTimes(0)
+    alertSpy.mockRestore()
   })
 
   it('does not submit tracking when the input is empty', async () => {

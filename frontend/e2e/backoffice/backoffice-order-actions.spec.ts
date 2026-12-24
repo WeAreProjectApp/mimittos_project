@@ -155,9 +155,9 @@ test(
   },
 );
 
-// Fails if a successful tracking update leaves the submitted guide in the editable input.
+// Fails if the carrier does not travel with the guide, or if a successful update leaves them in the editable inputs.
 test(
-  'should send PATCH /tracking when staff submits a tracking number',
+  'should send PATCH /tracking when staff submits a tracking number and its carrier',
   { tag: [...BACKOFFICE_ORDER_TRACKING_UPDATE, '@outcome:success'] },
   async ({ page }, testInfo) => {
     await setupAdminMocks(page, testInfo);
@@ -176,13 +176,14 @@ test(
     await expect(page.getByText(ORDER_NUMBER)).toBeVisible();
 
     const row = page.getByTestId(`order-row-${ORDER_NUMBER}`);
+    await row.getByPlaceholder('Transportadora...').fill('Servientrega');
     await row.getByPlaceholder('Guía...').fill('SERVI-9988');
     await row.getByRole('button', { name: '✓' }).click();
 
     const sent = await trackingRequest;
-    const body = sent.postDataJSON() as Record<string, unknown>;
-    expect(body.tracking_number).toBe('SERVI-9988');
+    expect(sent.postDataJSON()).toEqual({ tracking_number: 'SERVI-9988', shipping_carrier: 'Servientrega' });
     await expect(row.getByPlaceholder('Guía...')).toHaveValue('');
+    await expect(row.getByPlaceholder('Transportadora...')).toHaveValue('');
   },
 );
 
