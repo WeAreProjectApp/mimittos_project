@@ -47,6 +47,14 @@ const PAYMENT_MODE_LABELS: Record<string, string> = {
   full: 'Pago completo',
 }
 
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  pending: 'Pendiente',
+  approved: 'Aprobado',
+  declined: 'Rechazado',
+  voided: 'Anulado',
+  error: 'Con error',
+}
+
 function fmt(n: number) { return '$' + n.toLocaleString('es-CO') }
 function fmtDate(s: string) { return new Date(s).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) }
 function fmtDateTime(s: string) { return new Date(s).toLocaleString('es-CO', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) }
@@ -326,11 +334,13 @@ function OrderDetailModal({
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 6, fontSize: 13 }}>
                 <Field label="Subtotal productos" value={fmt(detail.total_amount)} />
                 <Field label="Envío" value={fmt(detail.shipping_amount)} />
-                <Field label="Descuento (pago completo)" value={detail.discount_amount > 0 ? `- ${fmt(detail.discount_amount)}` : '—'} />
+                {/* The server keeps the discount of a full payment even when the customer chose a deposit */}
+                <Field label="Descuento (pago completo)" value={detail.payment_mode === 'full' && detail.discount_amount > 0 ? `- ${fmt(detail.discount_amount)}` : '—'} />
                 <Field label="Modo de pago" value={PAYMENT_MODE_LABELS[detail.payment_mode] ?? detail.payment_mode} />
-                <Field label="Pagado ahora (Wompi)" value={fmt(detail.amount_paid_now)} />
+                {/* Orders older than `amount_paid_now` hold 0 there, and all of them are deposits */}
+                <Field label="Pago en línea (Wompi)" value={fmt(detail.payment_mode === 'full' ? detail.amount_paid_now : detail.deposit_amount)} />
                 <Field label="Saldo pendiente" value={fmt(detail.balance_amount)} />
-                <Field label="Estado de pago" value={detail.payment?.status ?? '—'} />
+                <Field label="Estado de pago" value={detail.payment ? PAYMENT_STATUS_LABELS[detail.payment.status] ?? detail.payment.status : '—'} />
                 <Field label="Guía / transportadora" value={detail.tracking_number ? `${detail.tracking_number}${detail.shipping_carrier ? ` (${detail.shipping_carrier})` : ''}` : '—'} />
               </div>
             </section>

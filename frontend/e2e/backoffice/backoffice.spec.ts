@@ -168,6 +168,48 @@ test.describe('Backoffice', () => {
     }
   );
 
+  // Bug caught: staff open an order that nobody paid and read that it is paid, with a discount that does not apply.
+  test(
+    'should show the payment of an unpaid order as pending',
+    { tag: [...BACKOFFICE_ORDER_MANAGEMENT, '@outcome:display'] },
+    async ({ page }, testInfo) => {
+      await setupOrdersDisplay(page, testInfo);
+      await page.route('**/api/orders/MIM-001/', (route: Route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            ...mockOrder,
+            department: 'Cundinamarca',
+            customer_phone: '3001234567',
+            address: 'Calle 1 # 2-3',
+            postal_code: '110111',
+            balance_amount: 125000,
+            shipping_amount: 0,
+            discount_amount: 12500,
+            payment_mode: 'deposit',
+            amount_paid_now: 125000,
+            tracking_number: '',
+            shipping_carrier: '',
+            notes: '',
+            updated_at: '2026-04-01T10:00:00Z',
+            items: [],
+            status_history: [],
+            payment: { reference: 'REF-1', status: 'pending', payment_method_type: '', checkout_url: '', created_at: '2026-04-01T10:00:00Z' },
+          }),
+        }),
+      );
+      await openOrdersFromDashboard(page);
+
+      await page.getByTestId('order-row-MIM-001').click();
+
+      const dialog = page.getByRole('dialog', { name: 'Detalle del pedido MIM-001' });
+      await expect(dialog.getByText('Pago en línea (Wompi)').locator('..')).toContainText('$125.000');
+      await expect(dialog.getByText('Estado de pago').locator('..')).toContainText('Pendiente');
+      await expect(dialog.getByText('Descuento (pago completo)').locator('..')).toContainText('—');
+    }
+  );
+
   // Fails if the initial orders request fails but stale rows or usable pagination remain on the screen.
   test(
     'shows an actionable initial orders load failure',

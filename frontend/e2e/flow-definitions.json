@@ -731,7 +731,7 @@
         "staff"
       ],
       "priority": "P2",
-      "description": "Staff on /backoffice/pedidos views the initial paginated order table, its total order count, and status/tracking controls.",
+      "description": "Staff on /backoffice/pedidos views the initial paginated order table, its total order count, and status/tracking controls. A row opens the detail of the order, with the amount and the status of its online payment.",
       "expectedSpecs": 1,
       "outcomes": [
         "display",
