@@ -86,6 +86,24 @@ describe('SignUpPage', () => {
     expect(signUp).not.toHaveBeenCalled();
   });
 
+  it('asks only for what the account keeps', () => {
+    // Fails if the form asks again for data that the shop does not store, such as a phone number or a newsletter.
+    setAuthStoreState({ signUp: jest.fn() });
+    mockUseRouter.mockReturnValue({ replace: jest.fn() });
+
+    render(<SignUpPage />);
+
+    const asked = screen.getAllByText(/./, { selector: 'form label, form label > span' });
+    expect(asked.map((label) => label.textContent)).toEqual([
+      'Nombre',
+      'Apellido',
+      'Correo electrónico',
+      'Contraseña',
+      'Confirmar contraseña',
+      'Acepto los Términos y Condiciones de MIMITTOS',
+    ]);
+  });
+
   it('verifies registration with the password chosen in the form', async () => {
     const signUp = jest.fn().mockResolvedValue({ email: 'user@example.com' });
     const verifyRegistration = jest.fn().mockResolvedValue(undefined);

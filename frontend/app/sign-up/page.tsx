@@ -23,10 +23,8 @@ function SignUpContent() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
-  const [phone, setPhone] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [termsAccepted, setTermsAccepted] = useState(false)
-  const [newsletter, setNewsletter] = useState(true)
   const [captchaToken, setCaptchaToken] = useState<string | null>(null)
   const [siteKey, setSiteKey] = useState<string>('')
 
@@ -265,14 +263,6 @@ function SignUpContent() {
           </div>
 
           <div>
-            <label style={labelStyle}>Celular (para seguimiento)</label>
-            <div style={{ position: 'relative' }}>
-              <svg style={iconStyle} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.1-8.7A2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.3 1.8.6 2.7a2 2 0 0 1-.5 2.1L8 9.6a16 16 0 0 0 6 6l1.1-1.1a2 2 0 0 1 2-.5c.9.3 1.8.5 2.7.6a2 2 0 0 1 1.7 2z" /></svg>
-              <input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+57 300 000 0000" style={inputStyle} autoComplete="tel" />
-            </div>
-          </div>
-
-          <div>
             <label style={labelStyle}>Contraseña</label>
             <div style={{ position: 'relative' }}>
               <svg style={iconStyle} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
@@ -304,13 +294,6 @@ function SignUpContent() {
               {termsAccepted && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3"><polyline points="20 6 9 17 4 12" /></svg>}
             </div>
             <span>Acepto los <Link href="/terms" style={{ color: 'var(--coral)', fontWeight: 700 }}>Términos y Condiciones</Link> de MIMITTOS</span>
-          </label>
-
-          <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 13, color: 'var(--gray-warm)', lineHeight: 1.5, cursor: 'pointer' }}>
-            <div onClick={() => setNewsletter(!newsletter)} style={{ width: 20, height: 20, borderRadius: 6, border: newsletter ? 'none' : '2px solid rgba(27,42,74,.15)', background: newsletter ? 'var(--coral)' : '#fff', display: 'grid', placeItems: 'center', flexShrink: 0, marginTop: 1, cursor: 'pointer', transition: 'all .2s' }}>
-              {newsletter && <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3"><polyline points="20 6 9 17 4 12" /></svg>}
-            </div>
-            <span>Quiero recibir descuentos especiales y novedades de la fábrica 💌</span>
           </label>
 
           {siteKey && (
