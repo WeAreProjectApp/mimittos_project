@@ -1,0 +1,133 @@
+name: MySQL payment tests
+
+# The regular CI uses SQLite, which has no row locks, so it skips these tests.
+# The job checks out one fixed tree by its full SHA, runs every row-lock test on MySQL, and then the payment tests.
+# This file lives only in its own pull request and is never merged.
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  mysql-payment-tests:
+    name: MySQL, payment attempts, 14 row-lock tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DJANGO_SETTINGS_MODULE: base_feature_project.settings
+      DJANGO_DB_ENGINE: django.db.backends.mysql
+      DB_NAME: mimittos_ci
+      DB_USER: root
+      DB_PASSWORD: ci-disposable-password
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+      EXPECTED_TREE: 8b43d43152f856a29fb551c12de0d44aa5d1c4e6
+      EXPECTED_TESTS: '14'
+      ROUNDS: '10'
+    services:
+      mysql:
+        image: mysql:8.4.11
+        env:
+          MYSQL_DATABASE: mimittos_ci
+          MYSQL_ROOT_PASSWORD: ci-disposable-password
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci-disposable-password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=24
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: acc118cb48c26b97e49c4b5f0044c76821c46791
+          persist-credentials: false
+
+      - name: Confirm the tree
+        run: |
+          git rev-parse 'HEAD^{tree}'
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install MySQL build dependencies, if missing
+        run: |
+          if ! pkg-config --exists mysqlclient; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq pkg-config default-libmysqlclient-dev
+          fi
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Confirm the MySQL server
+        run: |
+          python - <<'PY'
+          import django
+
+          django.setup()
+
+          from django.db import connection
+
+          assert connection.vendor == 'mysql', connection.vendor
+          with connection.cursor() as cursor:
+              cursor.execute('SELECT VERSION(), @@transaction_isolation')
+              version, isolation = cursor.fetchone()
+          print(f'MySQL {version}, {isolation}')
+          assert version.startswith('8.4.11'), version
+          PY
+
+      - name: Run the row-lock tests, 10 rounds
+        timeout-minutes: 15
+        run: |
+          for round in $(seq "$ROUNDS"); do
+            echo "Round $round of $ROUNDS"
+            pytest --no-cov -v --tb=short --junitxml="mysql-round-$round.xml" \
+              base_feature_app/tests/views/test_account_code_limits.py::test_concurrent_verification_consumes_one_code \
+              base_feature_app/tests/views/test_account_code_limits.py::test_concurrent_requests_create_one_code \
+              base_feature_app/tests/views/test_account_code_limits.py::test_concurrent_failures_stop_at_budget \
+              base_feature_app/tests/views/test_auth_endpoints.py::test_verify_registration_consumes_code_once_under_mysql_locking \
+              base_feature_app/tests/views/test_media_and_content_views.py::test_hero_upload_concurrent_replacements_leave_a_published_file \
+              base_feature_app/tests/views/test_order_access_views.py::test_order_access_concurrent_verification_consumes_code_once \
+              base_feature_app/tests/views/test_order_access_views.py::test_order_access_concurrent_requests_send_one_code \
+              base_feature_app/tests/commands/test_tasks.py::test_checkout_winning_cleanup_retains_the_personalization \
+              base_feature_app/tests/commands/test_tasks.py::test_cleanup_winning_checkout_leaves_no_partial_order \
+              base_feature_app/tests/services/test_wompi_service.py::test_concurrent_approvals_have_one_confirmation \
+              base_feature_app/tests/services/test_wompi_service.py::test_two_buttons_pressed_at_once_start_one_charge \
+              base_feature_app/tests/services/test_wompi_service.py::test_approvals_of_two_attempts_at_once_confirm_the_order_once
+          done
+
+      - name: Require every row-lock test in every round, with none skipped
+        run: |
+          python - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+
+          expected = int(os.environ['EXPECTED_TESTS'])
+          for number in range(1, int(os.environ['ROUNDS']) + 1):
+              root = ET.parse(f'mysql-round-{number}.xml').getroot()
+              found = {(case.get('classname'), case.get('name')) for case in root.iter('testcase')}
+              assert len(found) == expected, f'Round {number}: expected {expected} tests, found {len(found)}'
+              for outcome in ('failure', 'error', 'skipped'):
+                  assert not list(root.iter(outcome)), f'Round {number}: at least one {outcome}'
+              print(f'Round {number}: {expected} passed, 0 skipped')
+          PY
+
+      - name: Run the payment tests once on MySQL
+        run: |
+          pytest --no-cov -v --tb=short \
+            base_feature_app/tests/services/test_payment_attempts.py \
+            base_feature_app/tests/commands/test_payment_tasks.py \
+            base_feature_app/tests/services/test_wompi_service.py
