@@ -41,6 +41,8 @@ function OrderConfirmedContent() {
   const [accessError, setAccessError] = useState('')
   const accessChecked = !!orderNumber && authorizedOrder === orderNumber
   const [declineReason, setDeclineReason] = useState('')
+  // A rejected order stays open for a day, and can be paid with another try.
+  const [canPayAgain, setCanPayAgain] = useState(false)
   const [methodType, setMethodType] = useState('')
   const [amountInCents, setAmountInCents] = useState(0)
   const [paidInFull, setPaidInFull] = useState(false)
@@ -63,6 +65,7 @@ function OrderConfirmedContent() {
       setCustomerEmail(data.customer_email)
       setAmountInCents(data.amount_in_cents)
       setPaidInFull(data.payment_mode === 'full')
+      setCanPayAgain(data.order_status === 'pending_payment')
       if (data.status === 'approved') setOutcome('approved')
       else if (['declined', 'voided', 'error'].includes(data.status)) setOutcome('declined')
       setAuthorizedOrder(orderNumber)
@@ -93,6 +96,7 @@ function OrderConfirmedContent() {
       if (data.status === 'approved') { setOutcome('approved'); return true }
       if (data.status === 'declined' || data.status === 'voided' || data.status === 'error') {
         setDeclineReason(data.wompi_status_message || '')
+        setCanPayAgain(data.order_status === 'pending_payment')
         setOutcome('declined')
         return true
       }
@@ -286,7 +290,9 @@ function OrderConfirmedContent() {
             {confirmed
               ? `Tu ${paidInFull ? 'pago' : 'abono'} fue procesado exitosamente. Comenzaremos a producir tu peluche muy pronto.`
               : declined
-                ? 'Tu pago no se completó. Tus productos siguen en el carrito y puedes intentar de nuevo cuando quieras.'
+                ? canPayAgain
+                  ? 'Tu pago no se completó. Puedes intentar de nuevo con este mismo pedido.'
+                  : 'Tu pago no se completó. Tus productos siguen en el carrito y puedes intentar de nuevo cuando quieras.'
                 : 'Tu pedido fue registrado. Cuando Wompi confirme el pago te enviaremos un correo y comenzamos producción.'}
           </p>
         </div>
@@ -356,7 +362,19 @@ function OrderConfirmedContent() {
 
         {/* Actions */}
         <div style={{ display: 'flex', gap: 12, marginTop: 8, flexWrap: 'wrap' }}>
-          {declined ? (
+          {declined && canPayAgain ? (
+            <>
+              <Link href={`/payment?order=${orderNumber}${isGuest ? '&guest=1' : ''}`}
+                style={{ flex: 1, minWidth: 160, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '14px 20px', borderRadius: 14, background: 'var(--coral)', color: '#fff', fontFamily: "'Quicksand', sans-serif", fontWeight: 700, fontSize: 15, textDecoration: 'none', boxShadow: '0 8px 24px rgba(212,132,138,.35)' }}>
+                Intentar de nuevo
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+              </Link>
+              <Link href="/cart"
+                style={{ flex: 1, minWidth: 160, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '14px 20px', borderRadius: 14, background: '#fff', color: 'var(--navy)', fontFamily: "'Quicksand', sans-serif", fontWeight: 700, fontSize: 15, textDecoration: 'none', boxShadow: '0 2px 12px rgba(27,42,74,.08)' }}>
+                Volver al carrito
+              </Link>
+            </>
+          ) : declined ? (
             <>
               <Link href="/cart"
                 style={{ flex: 1, minWidth: 160, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '14px 20px', borderRadius: 14, background: 'var(--coral)', color: '#fff', fontFamily: "'Quicksand', sans-serif", fontWeight: 700, fontSize: 15, textDecoration: 'none', boxShadow: '0 8px 24px rgba(212,132,138,.35)' }}>

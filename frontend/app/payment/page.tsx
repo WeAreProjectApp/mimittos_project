@@ -289,6 +289,9 @@ function PaymentContent() {
   if (!info) {
     return <main style={{ maxWidth: 580, margin: '0 auto', padding: '40px 20px' }}><p role="alert">{error || 'Selecciona un pedido para continuar al pago.'}</p>{orderNumber && <button type="button" onClick={() => setAccessAttempt((attempt) => attempt + 1)}>Volver a intentar</button>}<Link href="/cart">Volver al carrito</Link></main>
   }
+  if (info.order_status === 'cancelled') {
+    return <main style={{ maxWidth: 580, margin: '0 auto', padding: '40px 20px' }}><p role="alert">Este pedido ya no admite pagos. Vuelve al carrito para crear uno nuevo.</p><Link href="/cart">Volver al carrito</Link></main>
+  }
 
   return (
     <main style={{ minHeight: '100vh', background: 'var(--cream-warm)' }}>

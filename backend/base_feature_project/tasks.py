@@ -365,15 +365,18 @@ def reconcile_pending_payments():
 
     The /api/payment/check endpoint already syncs DECLINED/APPROVED in real
     time when the user lands on /order-confirmed. This task is a safety net
-    for cases where the user never returned to the confirmation page.
+    for cases where the user never returned to the confirmation page, and the
+    one that closes the orders that nobody paid.
 
     Rules:
     - Only evaluates transactions with created_at > 1h ago (no fresh ones).
     - Asks about every attempt that Wompi can still approve, not only the last.
     - If Wompi reports any of them APPROVED → confirm payment.
-    - If Wompi reports the last one DECLINED/VOIDED/ERROR → cancel the order.
-    - If the last try is >24h old and Wompi gave no terminal status → cancel
-      as ABANDONED. If Wompi does not answer, the next run asks again.
+    - Until the last try is >24h old, nothing is cancelled: a buyer whose charge
+      was declined can pay the same order again.
+    - After that, if Wompi reports it DECLINED/VOIDED/ERROR → cancel the order.
+    - And if Wompi gave no terminal status → cancel as ABANDONED. If Wompi does
+      not answer, the next run asks again.
     - An attempt can stay open after its order was paid by another one, or
       cancelled. It is asked about for a week: if it goes through, the shop
       gets an email.
@@ -389,13 +392,17 @@ def reconcile_pending_payments():
         created_at__lt=cutoff_recent,
     )
 
+    def had_its_day(tx):
+        last_attempt = tx.attempts.first()
+        return (last_attempt.created_at if last_attempt else tx.created_at) < cutoff_stale
+
     cancelled_decline = 0
     confirmed = 0
     cancelled_stale = 0
     unanswered = 0
 
     for tx in txs:
-        answered = WompiService.refresh_attempts(tx, cancel_failed=True)
+        answered = WompiService.refresh_attempts(tx, cancel_failed=had_its_day(tx))
         tx = WompiTransaction.objects.select_related('order').get(pk=tx.pk)
 
         if tx.order.status == Order.Status.PAYMENT_CONFIRMED:
@@ -404,18 +411,15 @@ def reconcile_pending_payments():
             cancelled_decline += 1
         elif not answered:
             unanswered += 1
-        else:
-            last_attempt = tx.attempts.first()
-            last_try = last_attempt.created_at if last_attempt else tx.created_at
-            if last_try < cutoff_stale:
-                cancelled = WompiService.cancel_abandoned_order(
-                    tx.reference, without_provider_id=not tx.wompi_id, expected_provider_id=tx.wompi_id or None,
-                    notes=(
-                        'Pago abandonado: PENDING en Wompi tras 24h.' if tx.wompi_id
-                        else 'Pago abandonado: sin transacción Wompi tras 24h.'
-                    ),
-                )
-                cancelled_stale += int(cancelled)
+        elif had_its_day(tx):  # Looked at again: the buyer may have tried once more meanwhile.
+            cancelled = WompiService.cancel_abandoned_order(
+                tx.reference, without_provider_id=not tx.wompi_id, expected_provider_id=tx.wompi_id or None,
+                notes=(
+                    'Pago abandonado: PENDING en Wompi tras 24h.' if tx.wompi_id
+                    else 'Pago abandonado: sin transacción Wompi tras 24h.'
+                ),
+            )
+            cancelled_stale += int(cancelled)
 
     left_open = PaymentAttempt.objects.filter(
         status__in=OPEN_ENDED, created_at__gte=timezone.now() - timedelta(days=7),

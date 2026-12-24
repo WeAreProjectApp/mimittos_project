@@ -84,6 +84,25 @@ describe('OrdersPage', () => {
     expect(await screen.findByText(summary)).toBeInTheDocument()
   })
 
+  it('leads to the payment of an order that is not paid yet', async () => {
+    // Fails if someone who left halfway finds the order, and no way to pay it.
+    mockGetMyOrders.mockResolvedValue([{ ...customerOrder, ...DEPOSIT, status: 'pending_payment' }])
+
+    render(<OrdersPage />)
+
+    expect(await screen.findByRole('link', { name: 'Pagar ahora' })).toHaveAttribute('href', '/payment?order=PELUCH-TEST-0002')
+  })
+
+  it.each(['payment_confirmed', 'cancelled'])('does not ask for the money of an order in %s', async (status) => {
+    // Fails if someone who already paid, or whose order was closed, is asked to pay.
+    mockGetMyOrders.mockResolvedValue([{ ...customerOrder, ...DEPOSIT, status }])
+
+    render(<OrdersPage />)
+
+    expect(await screen.findByText('PELUCH-TEST-0002')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Pagar ahora' })).not.toBeInTheDocument()
+  })
+
   it('says nothing about the payment of a cancelled order', async () => {
     // Fails if someone whose bank declined the payment reads that everything was charged.
     mockGetMyOrders.mockResolvedValue([{ ...customerOrder, ...FULL_PAYMENT, status: 'cancelled' }])

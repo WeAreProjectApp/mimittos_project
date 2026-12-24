@@ -83,6 +83,47 @@ describe('OrderConfirmedPage', () => {
     expect(screen.getByText('Tu abono fue procesado exitosamente. Comenzaremos a producir tu peluche muy pronto.')).toBeInTheDocument()
   })
 
+  it.each([
+    { buyer: 'with an account', guest: '0', href: '/payment?order=ORD-001' },
+    { buyer: 'without an account', guest: '1', href: '/payment?order=ORD-001&guest=1' },
+  ])('lets a rejected buyer $buyer pay the same order again', async ({ guest, href }) => {
+    // Fails if whoever reads the rejection has to make another order to pay with another card.
+    mockedNavigation.useSearchParams.mockReturnValue({ get: (key: string) => ({ order: 'ORD-001', guest }[key] ?? null) })
+    mockGetInfo.mockResolvedValue({ ...paymentInfo, status: 'declined', order_status: 'pending_payment' })
+
+    render(<Suspense fallback={null}><OrderConfirmedPage /></Suspense>)
+
+    expect(await screen.findByRole('link', { name: 'Intentar de nuevo' })).toHaveAttribute('href', href)
+    expect(screen.getByText('Tu pago no se completó. Puedes intentar de nuevo con este mismo pedido.')).toBeInTheDocument()
+  })
+
+  it('offers to pay again when the rejection arrives with the page open', async () => {
+    // Fails if only whoever comes back later can try with another card.
+    mockGetInfo.mockResolvedValue({ ...paymentInfo, order_status: 'pending_payment' })
+    mockCheckStatus.mockResolvedValue({
+      status: 'declined', order_status: 'pending_payment', synced: true, wompi_status_message: 'Fondos insuficientes',
+      payment_method_type: 'CARD', amount_in_cents: 12800000,
+    })
+    jest.useFakeTimers()
+
+    render(<Suspense fallback={null}><OrderConfirmedPage /></Suspense>)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    await act(async () => { await jest.advanceTimersByTimeAsync(1_500) })
+
+    expect(screen.getByText('Fondos insuficientes')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Intentar de nuevo' })).toHaveAttribute('href', '/payment?order=ORD-001')
+  })
+
+  it('sends a rejected buyer to the cart when the order is already closed', async () => {
+    // Fails if the page offers to pay an order that the shop no longer charges.
+    mockGetInfo.mockResolvedValue({ ...paymentInfo, status: 'declined', order_status: 'cancelled' })
+
+    render(<Suspense fallback={null}><OrderConfirmedPage /></Suspense>)
+
+    expect(await screen.findByRole('link', { name: 'Volver al carrito' })).toHaveAttribute('href', '/cart')
+    expect(screen.queryByRole('link', { name: 'Intentar de nuevo' })).not.toBeInTheDocument()
+  })
+
   it('retains the cart after an access-required response', async () => {
     // Fails if a rejected private page hides recovery or discards products before authorization.
     const retainedItem = { peluch_id: 1, size_id: 1, color_id: 1, quantity: 2 }

@@ -173,7 +173,12 @@ export default function OrdersPage() {
                       💳 {payment}
                     </span>
                   )}
-                  <div style={{ display: 'flex', gap: 8 }}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {order.status === 'pending_payment' && (
+                      <Link href={`/payment?order=${order.order_number}`} style={{ padding: '9px 16px', borderRadius: 999, fontSize: 12, fontWeight: 700, background: 'var(--navy)', color: '#fff', textDecoration: 'none' }}>
+                        Pagar ahora
+                      </Link>
+                    )}
                     <Link href={`/tracking?order=${order.order_number}`} style={{ padding: '9px 16px', borderRadius: 999, fontSize: 12, fontWeight: 700, background: 'var(--coral)', color: '#fff', textDecoration: 'none' }}>
                       Seguimiento →
                     </Link>

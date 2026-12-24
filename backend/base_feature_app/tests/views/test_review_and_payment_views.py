@@ -24,6 +24,7 @@ from base_feature_app.models import (
 from base_feature_app.services.order_access_service import OrderAccessService
 from base_feature_app.services.order_service import OrderService
 from base_feature_app.services.wompi_service import WompiService
+from base_feature_app.tests.fake_wompi import pay
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -519,6 +520,23 @@ def test_prior_attempt_approval_confirms_the_order(api_client, wompi_tx, mailout
 # ---------------------------------------------------------------------------
 # GET /api/payment/status/<reference>/ — payment status
 # ---------------------------------------------------------------------------
+
+@pytest.mark.django_db
+def test_a_buyer_who_reads_the_rejection_pays_the_same_order(api_client, payable_tx, wompi):
+    """Catches: a rejected buyer who has to make another order to pay with another card."""
+    pay(payable_tx, 'CARD')
+    wompi.ends('charge-1', 'DECLINED')
+    order_number = payable_tx.order.order_number
+
+    check = api_client.get(f'/api/payment/check/{order_number}/')
+    info = api_client.get(f'/api/payment/info/{order_number}/')
+    again = api_client.post('/api/payment/process/', _card_retry_payload(payable_tx), format='json')
+
+    assert (check.data['status'], check.data['order_status']) == ('declined', Order.Status.PENDING_PAYMENT)
+    assert (info.data['status'], info.data['order_status']) == ('declined', Order.Status.PENDING_PAYMENT)
+    assert again.status_code == 200
+    assert wompi.references() == [payable_tx.reference, f'{payable_tx.reference}-2']
+
 
 @pytest.mark.django_db
 def test_payment_status_returns_200_for_valid_reference(api_client, wompi_tx):

@@ -79,6 +79,7 @@ def payment_info(request, order_number: str):
         'customer_email': order.customer_email,
         'customer_phone': order.customer_phone or '',
         'status': tx.status,
+        'order_status': order.status,
     })
 
 
@@ -248,7 +249,10 @@ def process_payment(request):
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def check_payment_status(request, order_number: str):
-    """Ask Wompi about every charge of the order that can still change, and answer with what the shop knows then."""
+    """Ask Wompi about every charge of the order that can still change, and answer with what the shop knows then.
+
+    A rejection does not cancel the order: whoever reads it here can pay again.
+    """
     try:
         tx = WompiTransaction.objects.select_related('order').get(order__order_number=order_number)
     except WompiTransaction.DoesNotExist:
@@ -257,7 +261,7 @@ def check_payment_status(request, order_number: str):
     if not OrderAccessService.has_access(request, tx.order):
         return Response(ORDER_ACCESS_ERROR, status=status.HTTP_403_FORBIDDEN)
 
-    answered = WompiService.refresh_attempts(tx, cancel_failed=True)
+    answered = WompiService.refresh_attempts(tx)
     tx = WompiTransaction.objects.select_related('order').get(pk=tx.pk)
     return Response({
         'status': tx.status,

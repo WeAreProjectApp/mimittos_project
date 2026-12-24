@@ -181,11 +181,27 @@ def test_a_day_is_counted_from_the_last_try(payment, wompi, with_attempts, order
     assert _order_status(payment) == order_status
 
 
+@pytest.mark.parametrize('status', ['DECLINED', 'VOIDED', 'ERROR'])
+def test_the_daily_look_leaves_a_rejected_buyer_a_day_to_pay(payment, wompi, status):
+    """Catches: a buyer rejected at night who comes back with another card, and finds the order cancelled."""
+    pay(payment)
+    wompi.ends('charge-1', status)
+    _make_older(payment, 2)
+
+    reconcile_pending_payments.call_local()
+    pay(payment, 'CARD')
+
+    assert outcome(payment) == (
+        ('charge-2', 'pending', Order.Status.PENDING_PAYMENT),
+        [('charge-1', status.lower()), ('charge-2', 'pending')],
+    )
+
+
 def test_the_daily_look_cancels_the_order_of_a_known_decline(payment, wompi):
     """Catches: an order that stays open for ever because its decline arrived in an event."""
     pay(payment)
     wompi.tells('charge-1', 'DECLINED')
-    _make_older(payment, 2)
+    _make_older(payment, 25)
 
     reconcile_pending_payments.call_local()
 

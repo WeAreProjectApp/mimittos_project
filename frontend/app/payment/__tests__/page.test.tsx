@@ -121,6 +121,15 @@ describe('PaymentPage', () => {
     expect(await screen.findByText(/Total del pedido/)).toHaveTextContent(total)
   })
 
+  it('says that a cancelled order takes no payment before asking for a card', async () => {
+    // Fails if the buyer types a whole card, and reads only then that the order is closed.
+    mockGetInfo.mockResolvedValue({ ...mockPaymentInfo, status: 'declined', order_status: 'cancelled' })
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Este pedido ya no admite pagos. Vuelve al carrito para crear uno nuevo.')
+    expect(screen.queryByRole('button', { name: /Tarjeta/i })).not.toBeInTheDocument()
+  })
+
   it('offers only NIT as document type for a legal entity in PSE', async () => {
     const user = userEvent.setup()
     render(<Suspense fallback={null}><PaymentPage /></Suspense>)

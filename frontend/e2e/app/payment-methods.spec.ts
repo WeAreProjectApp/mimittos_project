@@ -495,6 +495,46 @@ test.describe('Payment method submissions', () => {
     },
   );
 
+  // Bug caught: someone whose card was rejected has to make another order to pay with another method.
+  test(
+    'should let a rejected buyer pay the same order with another method',
+    { tag: [...ORDER_CONFIRMED_DISPLAY, '@outcome:failure'] },
+    async ({ page }) => {
+      await mockBaselinePaymentRoutes(page);
+      let status = 'declined';
+      await page.route('**/api/payment/info/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ ...paymentInfo, status, order_status: 'pending_payment' }),
+        }),
+      );
+      const charged: string[] = [];
+      await page.route('**/api/payment/process/', (route) => {
+        charged.push((route.request().postDataJSON() as { order_number: string }).order_number);
+        status = 'approved';
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 'APPROVED', redirect_url: '', wompi_id: 'wompi-again-1' }),
+        });
+      });
+
+      await page.goto(`/order-confirmed?order=${ORDER_NUMBER}`);
+      await waitForPageLoad(page);
+      await expect(page.getByRole('heading', { name: 'Pago rechazado' })).toBeVisible();
+
+      await page.getByRole('link', { name: 'Intentar de nuevo' }).click();
+      await page.waitForURL(/\/payment\?order=/);
+      await page.getByRole('button', { name: /Bancolombia/ }).click();
+      await page.getByRole('button', { name: /^Pagar/ }).click();
+
+      await page.waitForURL(/\/order-confirmed\?order=/);
+      await expect(page.getByRole('heading', { name: '¡Pedido confirmado!' })).toBeVisible();
+      expect(charged).toEqual([ORDER_NUMBER]);
+    },
+  );
+
   // Bug caught: someone who pays everything reads that it is half of the order.
   test(
     'should call it a full payment from the payment page to the confirmation',

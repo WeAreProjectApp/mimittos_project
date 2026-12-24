@@ -33,6 +33,7 @@ export type PaymentInfo = {
   customer_email: string
   customer_phone: string
   status: string
+  order_status?: string
 }
 
 export type PaymentResult = {

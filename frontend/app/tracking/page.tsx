@@ -196,6 +196,11 @@ function TrackingContent() {
                   ? 'Tu método de pago fue rechazado. Intenta con otro método o contacta a tu banco.'
                   : 'Ocurrió un error al procesar tu pago. Por favor intenta de nuevo.'}
               </p>
+              {tracking.status === 'pending_payment' && (
+                <Link href={`/payment?order=${tracking.order_number}`} style={payLinkStyle}>
+                  Intentar de nuevo
+                </Link>
+              )}
             </div>
           </div>
         )}
@@ -208,6 +213,10 @@ function TrackingContent() {
             <div style={{ flex: 1 }}>
               <strong style={{ display: 'block', fontFamily: "'Quicksand', sans-serif", fontWeight: 700, color: '#F57F17', fontSize: 15, marginBottom: 4 }}>Pago pendiente</strong>
               <p style={{ fontSize: 13, color: '#E65100', margin: 0 }}>Tu pago aún no ha sido confirmado.</p>
+              <p style={{ fontSize: 13, color: '#E65100', margin: '4px 0 0' }}>Si ya pagaste, espera unos minutos: te avisamos por correo. Si no, puedes pagarlo ahora.</p>
+              <Link href={`/payment?order=${tracking.order_number}`} style={payLinkStyle}>
+                Pagar ahora
+              </Link>
             </div>
           </div>
         )}
@@ -336,6 +345,10 @@ function TrackingContent() {
       )}
     </div>
   )
+}
+
+const payLinkStyle: React.CSSProperties = {
+  display: 'inline-block', marginTop: 10, padding: '8px 18px', borderRadius: 999, background: 'var(--coral)', color: '#fff', fontFamily: "'Quicksand', sans-serif", fontWeight: 700, fontSize: 13, textDecoration: 'none',
 }
 
 export default function TrackingPage() {
