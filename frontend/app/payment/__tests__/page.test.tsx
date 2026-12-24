@@ -58,6 +58,7 @@ describe('PaymentPage', () => {
       acceptance_token: 'tok-acc',
       acceptance_permalink: 'https://wompi.co/terms',
       personal_auth_token: 'tok-personal',
+      personal_auth_permalink: 'https://wompi.co/personal-data',
     })
     mockGetPseBanks.mockResolvedValue([])
   })
@@ -90,6 +91,32 @@ describe('PaymentPage', () => {
       await screen.findByText('Wompi no aceptó el pago. Revisa tu número de celular Nequi, o intenta con otro método.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Pagar/ })).toBeEnabled()
+  })
+
+  it('links the two texts that the buyer accepts by paying', async () => {
+    // Fails if the buyer accepts the use of their personal data without being able to read that text.
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    const terms = await screen.findByRole('link', { name: 'términos y condiciones de Wompi' })
+    const personalData = screen.getByRole('link', { name: 'autorización para el tratamiento de tus datos personales' })
+
+    expect(terms).toHaveAttribute('href', 'https://wompi.co/terms')
+    expect(personalData).toHaveAttribute('href', 'https://wompi.co/personal-data')
+    expect(terms.parentElement).toHaveTextContent(
+      'Al pagar aceptas los términos y condiciones de Wompi y la autorización para el tratamiento de tus datos personales',
+    )
+  })
+
+  it('does not offer a link that goes nowhere when Wompi sends only the first text', async () => {
+    // Fails if a missing address becomes a link to the same page.
+    mockGetAcceptanceTokens.mockResolvedValue({
+      acceptance_token: 'tok-acc', acceptance_permalink: 'https://wompi.co/terms', personal_auth_token: 'tok-personal', personal_auth_permalink: '',
+    })
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    const terms = await screen.findByRole('link', { name: 'términos y condiciones de Wompi' })
+
+    expect(terms.parentElement).toHaveTextContent(/^Al pagar aceptas los términos y condiciones de Wompi$/)
   })
 
   it('renders Wompi security text', async () => {

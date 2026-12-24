@@ -13,6 +13,7 @@ _TOKENS = {
     'acceptance_token': 'terms-token',
     'acceptance_permalink': 'https://wompi.example/terms.pdf',
     'personal_auth_token': 'personal-token',
+    'personal_auth_permalink': 'https://wompi.example/data.pdf',
 }
 
 

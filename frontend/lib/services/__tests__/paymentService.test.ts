@@ -129,7 +129,8 @@ describe('paymentService', () => {
     it('asks the shop for them with the access to the order, and never Wompi', async () => {
       // Fails if the page goes back to the address that Wompi is closing, or forgets who is asking.
       const tokens = {
-        acceptance_token: 'tok-accept', acceptance_permalink: 'https://wompi.co/terms', personal_auth_token: 'tok-personal',
+        acceptance_token: 'tok-accept', acceptance_permalink: 'https://wompi.co/terms',
+        personal_auth_token: 'tok-personal', personal_auth_permalink: 'https://wompi.co/personal-data',
       }
       mockGet.mockResolvedValue({ data: tokens })
       storeOrderAccess('ORD-001', orderGrant)
@@ -148,7 +149,7 @@ describe('paymentService', () => {
         json: jest.fn().mockResolvedValue({
           data: {
             presigned_acceptance: { acceptance_token: 'tok-previous', permalink: 'https://wompi.co/terms' },
-            presigned_personal_data_auth: { acceptance_token: 'tok-previous-personal' },
+            presigned_personal_data_auth: { acceptance_token: 'tok-previous-personal', permalink: 'https://wompi.co/personal-data' },
           },
         }),
       })
@@ -158,6 +159,7 @@ describe('paymentService', () => {
         acceptance_token: 'tok-previous',
         acceptance_permalink: 'https://wompi.co/terms',
         personal_auth_token: 'tok-previous-personal',
+        personal_auth_permalink: 'https://wompi.co/personal-data',
       })
 
       expect(mockFetch.mock.calls).toEqual([

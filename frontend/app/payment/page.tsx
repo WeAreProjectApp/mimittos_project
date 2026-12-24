@@ -495,13 +495,21 @@ function PaymentContent() {
           </div>
         )}
 
-        {/* Terms acceptance */}
+        {/* Paying accepts both texts of Wompi, so both are linked */}
         {acceptance?.acceptance_permalink && (
           <p style={{ fontSize: 11, color: 'var(--gray-warm)', textAlign: 'center', marginBottom: 10, lineHeight: 1.5 }}>
             Al pagar aceptas los{' '}
             <a href={acceptance.acceptance_permalink} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--coral)', textDecoration: 'underline' }}>
               términos y condiciones de Wompi
             </a>
+            {acceptance.personal_auth_permalink && (
+              <>
+                {' '}y la{' '}
+                <a href={acceptance.personal_auth_permalink} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--coral)', textDecoration: 'underline' }}>
+                  autorización para el tratamiento de tus datos personales
+                </a>
+              </>
+            )}
           </p>
         )}
 
