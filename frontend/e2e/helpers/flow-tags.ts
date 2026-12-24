@@ -111,6 +111,7 @@ export const BACKOFFICE_USER_MANAGEMENT = ['@flow:backoffice-user-management', '
 
 // ── Public Pages ──
 export const CONTACT_PAGE_DISPLAY = ['@flow:contact-page-display', '@module:public', '@priority:P4'];
+export const CONTACT_FORM_WHATSAPP = ['@flow:contact-form-whatsapp', '@module:public', '@priority:P2'];
 export const ABOUT_PAGE_DISPLAY = ['@flow:about-page-display', '@module:public', '@priority:P4'];
 export const TERMS_PAGE_DISPLAY = ['@flow:terms-page-display', '@module:public', '@priority:P4'];
 
