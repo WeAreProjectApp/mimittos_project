@@ -111,7 +111,7 @@ export default function CheckoutPage() {
         const mediaMessages = ['huella_media_id', 'huella_media_token', 'audio_media_id', 'audio_media_token']
           .flatMap((field) => line[field] ?? [])
           .filter((message) => typeof message === 'string')
-        const cartMessages = ['quantity', 'peluch_id', 'size_id', 'color_id']
+        const cartMessages = ['quantity', 'peluch_id', 'size_id', 'color_id', 'has_huella', 'has_audio']
           .flatMap((field) => line[field] ?? [])
           .filter((message) => typeof message === 'string')
         const messages = [...cartMessages, ...mediaMessages]

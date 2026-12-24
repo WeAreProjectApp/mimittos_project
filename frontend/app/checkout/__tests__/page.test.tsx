@@ -273,6 +273,8 @@ describe('CheckoutPage', () => {
     { field: 'peluch_id', message: 'Peluche no encontrado.' },
     { field: 'size_id', message: 'Este tamaño no está disponible para este peluche.' },
     { field: 'color_id', message: 'Este color no está disponible para este peluche.' },
+    { field: 'has_huella', message: 'Este peluche no ofrece personalización de huella.' },
+    { field: 'has_audio', message: 'Este peluche no ofrece audio personalizado.' },
   ]
   const cartErrorBodies = cartValidationFields.flatMap(({ field, message }) => [
     { field, shape: 'indexed object', message, items: { 1: { [field]: [message] } } },
