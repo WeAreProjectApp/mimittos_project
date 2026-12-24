@@ -3,7 +3,20 @@ import io
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from django.db.models import Case, Count, DecimalField, Exists, F, OuterRef, Prefetch, Q, Sum, When
+from django.db.models import (
+    Case,
+    Count,
+    DateTimeField,
+    DecimalField,
+    Exists,
+    ExpressionWrapper,
+    F,
+    OuterRef,
+    Prefetch,
+    Q,
+    Sum,
+    When,
+)
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
@@ -14,6 +27,12 @@ EXPORT_ORDER_CHUNK_SIZE = 100
 
 # Where the shop is. The server keeps every date in UTC, and there a day ends at 7 p. m. of Bogota.
 SHOP_TIME_ZONE = ZoneInfo('America/Bogota')
+
+# The day of the shop in which something was created, to group by it. Colombia keeps the same hour all year, so
+# taking away 5 hours is exact. Asking MySQL for the time zone needs its tables loaded: without them, no day comes out.
+SHOP_DAY_OF_CREATION = TruncDate(
+    ExpressionWrapper(F('created_at') - timedelta(hours=5), output_field=DateTimeField()),
+)
 
 # What the customer paid online for an order: everything, or the deposit. The orders from before
 # `amount_paid_now` existed hold 0 there, and all of them are deposits.
@@ -36,6 +55,16 @@ def _shop_day(day: date) -> tuple[datetime, datetime]:
     return start, start + timedelta(days=1)
 
 
+def _shop_days(first: date, last: date) -> tuple[datetime, datetime]:
+    """Return the moment when the first day of a period starts and the one when the day after its last does."""
+    return _shop_day(first)[0], _shop_day(last)[1]
+
+
+def shop_today() -> date:
+    """Return the day it is in the shop. After 7 p. m. the server is already in the next one."""
+    return timezone.localdate(timezone=SHOP_TIME_ZONE)
+
+
 def _csv_safe_cell(value):
     """Keep untrusted text from becoming a formula when opening an export."""
     if isinstance(value, str) and (
@@ -51,7 +80,7 @@ class AnalyticsService:
     @staticmethod
     def get_kpis(for_date: date = None) -> dict:
         if for_date is None:
-            for_date = timezone.localdate(timezone=SHOP_TIME_ZONE)
+            for_date = shop_today()
         start, end = _shop_day(for_date)
         paid_statuses = [
             Order.Status.PAYMENT_CONFIRMED,
@@ -81,6 +110,7 @@ class AnalyticsService:
 
     @staticmethod
     def get_dashboard_data(date_from: date, date_to: date) -> dict:
+        start, end = _shop_days(date_from, date_to)
         confirmed_statuses = [
             Order.Status.PAYMENT_CONFIRMED,
             Order.Status.IN_PRODUCTION,
@@ -89,14 +119,14 @@ class AnalyticsService:
         ]
 
         orders_qs = Order.objects.filter(
-            created_at__date__gte=date_from,
-            created_at__date__lte=date_to,
+            created_at__gte=start,
+            created_at__lt=end,
         )
 
         # --- daily_orders: time series aggregated per day ---
         daily_data = (
             orders_qs
-            .annotate(day=TruncDate('created_at'))
+            .annotate(day=SHOP_DAY_OF_CREATION)
             .values('day')
             .annotate(
                 count=Count('id'),
@@ -122,7 +152,7 @@ class AnalyticsService:
         # --- new_vs_returning ---
         prior_orders = Order.objects.filter(
             customer_id=OuterRef('customer_id'),
-            created_at__date__lt=date_from,
+            created_at__lt=start,
         )
         customer_counts = orders_qs.aggregate(
             registered=Count('customer_id', distinct=True),
@@ -137,8 +167,8 @@ class AnalyticsService:
         # --- device_types (mapped from raw device_type values) ---
         devices = dict(
             PageView.objects.filter(
-                created_at__date__gte=date_from,
-                created_at__date__lte=date_to,
+                created_at__gte=start,
+                created_at__lt=end,
             )
             .values('device_type')
             .annotate(count=Count('id'))
@@ -153,8 +183,8 @@ class AnalyticsService:
         # --- traffic_sources ---
         traffic_sources = dict(
             PageView.objects.filter(
-                created_at__date__gte=date_from,
-                created_at__date__lte=date_to,
+                created_at__gte=start,
+                created_at__lt=end,
             )
             .values('traffic_source')
             .annotate(count=Count('id'))
@@ -164,8 +194,8 @@ class AnalyticsService:
         # --- top_peluches ---
         top_peluches = list(
             Peluch.objects.filter(
-                order_items__order__created_at__date__gte=date_from,
-                order_items__order__created_at__date__lte=date_to,
+                order_items__order__created_at__gte=start,
+                order_items__order__created_at__lt=end,
             )
             .annotate(total_sold=Sum('order_items__quantity'))
             .order_by('-total_sold')
@@ -194,9 +224,10 @@ class AnalyticsService:
 
     @staticmethod
     def export_orders_csv(date_from: date, date_to: date) -> bytes:
+        start, end = _shop_days(date_from, date_to)
         orders = Order.objects.filter(
-            created_at__date__gte=date_from,
-            created_at__date__lte=date_to,
+            created_at__gte=start,
+            created_at__lt=end,
         ).annotate(paid_online=PAID_ONLINE, payment_status=F('payment__status')).prefetch_related(
             Prefetch(
                 'items',
@@ -217,7 +248,7 @@ class AnalyticsService:
             for item in order.items.all():
                 row = [
                     order.order_number,
-                    order.created_at.strftime('%Y-%m-%d %H:%M'),
+                    timezone.localtime(order.created_at, SHOP_TIME_ZONE).strftime('%Y-%m-%d %H:%M'),
                     order.customer_name,
                     order.customer_email,
                     order.city,

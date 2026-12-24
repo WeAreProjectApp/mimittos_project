@@ -8,7 +8,7 @@ from rest_framework.response import Response
 
 from base_feature_app.models import PageView, Peluch
 from base_feature_app.serializers.analytics import PageViewCreateSerializer
-from base_feature_app.services.analytics_service import AnalyticsService
+from base_feature_app.services.analytics_service import AnalyticsService, shop_today
 
 
 @api_view(['POST'])
@@ -61,8 +61,8 @@ def analytics_dashboard(request):
         return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
 
     try:
-        date_from = date.fromisoformat(request.query_params.get('date_from', date.today().replace(day=1).isoformat()))
-        date_to = date.fromisoformat(request.query_params.get('date_to', date.today().isoformat()))
+        date_from = date.fromisoformat(request.query_params.get('date_from', shop_today().replace(day=1).isoformat()))
+        date_to = date.fromisoformat(request.query_params.get('date_to', shop_today().isoformat()))
     except ValueError:
         return Response({'detail': 'Formato de fecha inválido. Use YYYY-MM-DD.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -76,8 +76,8 @@ def export_orders(request):
         return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
 
     try:
-        date_from = date.fromisoformat(request.query_params.get('date_from', date.today().replace(day=1).isoformat()))
-        date_to = date.fromisoformat(request.query_params.get('date_to', date.today().isoformat()))
+        date_from = date.fromisoformat(request.query_params.get('date_from', shop_today().replace(day=1).isoformat()))
+        date_to = date.fromisoformat(request.query_params.get('date_to', shop_today().isoformat()))
     except ValueError:
         return Response({'detail': 'Formato de fecha inválido.'}, status=status.HTTP_400_BAD_REQUEST)
 
