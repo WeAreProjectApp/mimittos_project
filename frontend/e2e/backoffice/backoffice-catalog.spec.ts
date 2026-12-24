@@ -61,6 +61,19 @@ async function setupStaffAuth(page: Page) {
   ]);
 }
 
+/** Open the form of a new peluch as staff, with two categories and no colours or sizes yet. */
+async function openCreateForm(page: Page) {
+  await setupStaffAuth(page);
+  const presets: [string, unknown[]][] = [['categories', mockCategories], ['colors', []], ['sizes', []]];
+  for (const [name, items] of presets) {
+    await page.route(`**/api/${name}/**`, (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(items) })
+    );
+  }
+  await page.goto('/backoffice/peluches/nuevo');
+  await waitForPageLoad(page);
+}
+
 test.describe('Backoffice — Catalog Management', () => {
   test('should display peluches list in backoffice',
     { tag: [...BACKOFFICE_PELUCH_LIST, '@outcome:display'] },
@@ -86,32 +99,51 @@ test.describe('Backoffice — Catalog Management', () => {
     }
   );
 
-  test('should render peluch creation form in backoffice',
-    { tag: [...BACKOFFICE_PELUCH_CREATE] },
+  // Bug caught: the shop fills the form, and the new peluch never reaches the catalog.
+  test('should create a peluch and show it in the list',
+    { tag: [...BACKOFFICE_PELUCH_CREATE, '@outcome:success'] },
     async ({ page }) => {
-      await setupStaffAuth(page);
-
-      await page.route('**/api/categories/**', (route) =>
-        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(mockCategories) })
-      );
+      const peluches = [...mockPeluches];
       await page.route('**/api/peluches/**', (route) => {
-        if (route.request().method() === 'POST') {
-          route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(mockPeluchDetail) });
-        } else {
-          route.continue();
+        if (route.request().method() !== 'POST') {
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(peluches) });
         }
+        const { title, slug, category } = route.request().postDataJSON() as { title: string; slug: string; category: number };
+        const { name, slug: categorySlug } = mockCategories.find(({ id }) => id === category)!;
+        peluches.push({ ...mockPeluches[0], id: 3, title, slug, category_name: name, category_slug: categorySlug });
+        return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ...mockPeluchDetail, title, slug }) });
       });
+      await openCreateForm(page);
 
-      await page.goto('/backoffice/peluches/nuevo');
-      await waitForPageLoad(page);
+      await page.getByPlaceholder('Osito Suave Premium').fill('Luna la Jirafa');
+      await page.getByRole('combobox').filter({ hasText: 'Especiales' }).selectOption({ label: 'Especiales' });
+      await page.getByRole('button', { name: 'Crear peluche' }).click();
 
-      await expect(page.locator('body')).toBeVisible();
+      await expect(page).toHaveURL(/\/backoffice\/peluches$/);
+      const row = page.getByRole('row').filter({ hasText: 'Luna la Jirafa' });
+      await expect(row).toContainText('Especiales');
+    }
+  );
 
-      const nameInput = page.getByRole('textbox').first();
-      if (await nameInput.isVisible()) {
-        await nameInput.fill('Mi Nuevo Peluche');
-        await expect(nameInput).toHaveValue('Mi Nuevo Peluche');
-      }
+  // Bug caught: a peluch with a name that is taken is refused with a line of code in English.
+  test('should ask for another slug when a peluch already has it',
+    { tag: [...BACKOFFICE_PELUCH_CREATE, '@outcome:error'] },
+    async ({ page }) => {
+      await page.route('**/api/peluches/**', (route) =>
+        route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ slug: ['peluch with this slug already exists.'] }),
+        })
+      );
+      await openCreateForm(page);
+
+      await page.getByPlaceholder('Osito Suave Premium').fill('Osito Clásico');
+      await page.getByRole('combobox').filter({ hasText: 'Clásicos' }).selectOption({ label: 'Clásicos' });
+      await page.getByRole('button', { name: 'Crear peluche' }).click();
+
+      await expect(page.getByText('Ya hay otro peluche con ese slug.')).toBeVisible();
+      await expect(page.getByPlaceholder('Osito Suave Premium')).toHaveValue('Osito Clásico');
     }
   );
 
