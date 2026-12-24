@@ -13,6 +13,8 @@ import { forgetOrderAccess, isOrderAccessRequired } from '@/lib/utils/orderAcces
 type PaymentOutcome = 'pending' | 'approved' | 'declined'
 
 const NEQUI_TIMEOUT_SECONDS = 5 * 60
+// An approval can still arrive after the countdown: the page keeps asking, less often, for another half hour.
+const NEQUI_LAST_CHECK_SECONDS = NEQUI_TIMEOUT_SECONDS + 30 * 60
 
 function fmtCop(cents: number) {
   if (!cents) return ''
@@ -117,11 +119,14 @@ function OrderConfirmedContent() {
       const terminal = await check()
       if (terminal || cancelled) return
       const isNequi = methodType === 'NEQUI'
-      const next = isNequi
-        ? (elapsed >= NEQUI_TIMEOUT_SECONDS * 1000 ? -1 : 3000)
-        : nextBackoffDelay(elapsed)
+      const next = isNequi ? nextNequiDelay(elapsed) : nextBackoffDelay(elapsed)
       if (next < 0) return
       timer = setTimeout(() => loop(elapsed + next), next)
+    }
+
+    function nextNequiDelay(elapsed: number): number {
+      if (elapsed < NEQUI_TIMEOUT_SECONDS * 1000) return 3000
+      return elapsed < NEQUI_LAST_CHECK_SECONDS * 1000 ? 15000 : -1
     }
 
     function nextBackoffDelay(elapsed: number): number {
@@ -200,12 +205,12 @@ function OrderConfirmedContent() {
             </div>
             <div style={{ flex: 1 }}>
               <div style={{ fontFamily: "'Quicksand', sans-serif", fontWeight: 700, fontSize: 15, color: 'var(--navy)' }}>
-                {nequiSecondsLeft > 0 ? `Tiempo restante: ${fmtMmSs(nequiSecondsLeft)}` : 'Tiempo agotado'}
+                {nequiSecondsLeft > 0 ? `Tiempo restante: ${fmtMmSs(nequiSecondsLeft)}` : 'Todavía no tenemos respuesta de Nequi'}
               </div>
               <div style={{ fontSize: 13, color: 'var(--gray-warm)', lineHeight: 1.4 }}>
                 {nequiSecondsLeft > 0
-                  ? 'Si no apruebas en este tiempo, Nequi rechaza el pago automáticamente.'
-                  : 'Si Nequi no notificó la aprobación en este lapso, el pago se considera rechazado.'}
+                  ? 'Aprueba el cobro en tu app Nequi dentro de este tiempo.'
+                  : 'Si ya aprobaste el cobro, no pagues de nuevo: te avisaremos por correo cuando se confirme.'}
               </div>
             </div>
           </div>
@@ -225,10 +230,17 @@ function OrderConfirmedContent() {
             </div>
           </div>
 
-          {/* Quiet status note */}
-          <div style={{ textAlign: 'center', fontSize: 12, color: 'var(--gray-warm)' }}>
-            Esta página se actualiza sola. Cuando apruebes en Nequi, te confirmamos el pedido aquí mismo.
-          </div>
+          {/* Quiet status note; after the countdown, the way out */}
+          {nequiSecondsLeft > 0 ? (
+            <div style={{ textAlign: 'center', fontSize: 12, color: 'var(--gray-warm)' }}>
+              Esta página se actualiza sola. Cuando apruebes en Nequi, te confirmamos el pedido aquí mismo.
+            </div>
+          ) : (
+            <Link href={`/tracking?order=${orderNumber}`}
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '14px 20px', borderRadius: 14, background: 'var(--coral)', color: '#fff', fontFamily: "'Quicksand', sans-serif", fontWeight: 700, fontSize: 15, textDecoration: 'none', boxShadow: '0 8px 24px rgba(212,132,138,.35)' }}>
+              Ver estado del pedido
+            </Link>
+          )}
 
         </div>
       </main>
