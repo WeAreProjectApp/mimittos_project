@@ -738,6 +738,20 @@
         "failure"
       ]
     },
+    "backoffice-order-detail": {
+      "name": "Open the current backoffice order detail",
+      "module": "backoffice",
+      "roles": [
+        "staff"
+      ],
+      "priority": "P2",
+      "description": "Staff opens an order row on /backoffice/pedidos in a dialog named Detalle del pedido <number>. After closing A and opening B, late success or failure from A cannot replace B data, show an obsolete error or finish B loading. A successful current request displays its customer and address; a failed current request shows No se pudo cargar el detalle del pedido. in the closable B dialog without previous order data.",
+      "expectedSpecs": 3,
+      "outcomes": [
+        "success",
+        "failure"
+      ]
+    },
     "backoffice-peluch-list": {
       "name": "Backoffice peluch list",
       "module": "backoffice",
@@ -773,7 +787,7 @@
         "staff"
       ],
       "priority": "P3",
-      "description": "Staff on /backoffice/peluches/[slug] edits fields and submits PATCH /api/peluches/{slug}/",
+      "description": "Staff abre un peluche activo o borrador en /backoffice/peluches/[slug], conserva la casilla de publicación según is_active y guarda mediante PATCH /api/peluches/{slug}/; al guardar vuelve al listado. Guardar un borrador desmarcado no lo publica. El detalle de borradores permanece oculto para invitados y clientes.",
       "expectedSpecs": 1,
       "outcomes": [
         "success",
@@ -1087,7 +1101,7 @@
         "staff"
       ],
       "priority": "P3",
-      "description": "Staff sets dateFrom/dateTo on /backoffice and clicks Aplicar; analyticsAdminService.getDashboard re-fetches and the KPI widgets and charts update for the new range",
+      "description": "Staff selecciona el período y pulsa Aplicar; GET /api/analytics/dashboard/ recibe date_from/date_to. Sólo la invocación más reciente puede actualizar el resumen, los gráficos y la carga, incluso al reaplicar el mismo período. Respuestas antiguas no sustituyen sus datos ni terminan su carga. Un error vigente termina la carga y conserva los últimos datos aceptados (o su ausencia), sin aviso visible; editar fechas sin Aplicar no invalida una solicitud. KPIs y CSV mantienen sus flujos independientes.",
       "expectedSpecs": 1,
       "outcomes": [
         "success"
@@ -1257,10 +1271,11 @@
         "staff"
       ],
       "priority": "P3",
-      "description": "Staff toggles active, edits message and colors on /backoffice/configuracion, and clicks 'Guardar cinta'; PUT /api/content/promo_banner/ persists the JSON and button shows ✓ Guardado",
+      "description": "Staff on /backoffice/configuracion first loads the existing promo banner with GET /api/content/promo_banner/. Its controls and Guardar cinta remain disabled while loading or after a failed read. Failure shows No se pudo cargar la cinta de promoción. Intenta de nuevo. and offers Reintentar carga; a successful manual retry installs the server values and enables editing. Staff edits and saves via PUT, which shows ✓ Guardado after success. Empty content_json is a valid read using the existing defaults; hero loading is independent.",
       "expectedSpecs": 1,
       "outcomes": [
-        "success"
+        "success",
+        "failure"
       ]
     },
     "backoffice-hero-image-upload": {
@@ -1286,7 +1301,7 @@
         "staff"
       ],
       "priority": "P2",
-      "description": "When staff uploads the first color image on /backoffice/peluches/nuevo, a DRAFT peluch (is_active=false) is POSTed to /api/peluches/ immediately; the form transitions to edit mode (PATCH thereafter). Before any color image is uploaded, no draft is created.",
+      "description": "La primera foto de color en /backoffice/peluches/nuevo crea un borrador is_active=false. Staff puede continuar subiendo fotos y guardar mediante PATCH del mismo slug; la publicación final respeta la casilla elegida. Antes de subir fotos no se crea borrador; un rechazo conserva el estado visible de fallo de la imagen.",
       "expectedSpecs": 1,
       "outcomes": [
         "success",
@@ -1310,6 +1325,20 @@
         "display"
       ]
     },
+    "backoffice-peluch-color-photo-delete": {
+      "name": "Delete persisted peluch color photo",
+      "module": "backoffice",
+      "roles": [
+        "staff"
+      ],
+      "priority": "P2",
+      "description": "En /backoffice/peluches/[slug], staff elimina una foto de color persistida mediante DELETE /api/peluches/{slug}/color-image/{colorSlug}/{photoId}/. Una respuesta 204, o 404 porque esa foto ya no está, quita la foto seleccionada; 500 o fallo de red conservan todas las fotos persistidas y muestran «No pudimos confirmar la eliminación de la imagen. Intenta de nuevo.» Quitar un color espera el borrado de sus fotos: si una no se confirma, el color sigue elegido con ella.",
+      "expectedSpecs": 4,
+      "outcomes": [
+        "success",
+        "failure"
+      ]
+    },
     "backoffice-peluch-create-cancel-discards-draft": {
       "name": "Cancel discard draft peluch",
       "module": "backoffice",
@@ -1317,10 +1346,11 @@
         "staff"
       ],
       "priority": "P2",
-      "description": "After a draft peluch has been auto-created, staff clicks 'Cancelar'. A confirmation prompt asks whether to discard the draft. On confirmation, DELETE /api/peluches/{slug}/ is called and the user is returned to /backoffice/peluches. If staff dismisses the prompt, the form stays open.",
+      "description": "Después de crear un borrador por la primera foto, staff pulsa Cancelar y confirma: sólo DELETE /api/peluches/{slug}/ con respuesta 204 lleva al listado. HTTP 200, 404, 500 o desconexión conservan URL del formulario, título, categoría y foto, muestran «No pudimos confirmar la eliminación del borrador. Intenta de nuevo.» y permiten reintentar. Si rechaza la confirmación, conserva el borrador y vuelve al listado sin DELETE.",
       "expectedSpecs": 1,
       "outcomes": [
-        "success"
+        "success",
+        "failure"
       ]
     },
     "backoffice-peluch-list-draft-badge": {
