@@ -39,10 +39,7 @@ const PAYMENT_INFO = {
 }
 
 const WOMPI_ACCEPTANCE = {
-  data: {
-    presigned_acceptance: { acceptance_token: 'acc-tok-rs01', permalink: 'https://wompi.co/terms' },
-    presigned_personal_data_auth: { acceptance_token: 'auth-tok-rs01' },
-  },
+  acceptance_token: 'acc-tok-rs01', acceptance_permalink: 'https://wompi.co/terms', personal_auth_token: 'auth-tok-rs01',
 }
 
 const API_RESPONSES: Record<string, unknown> = {
@@ -53,6 +50,7 @@ const API_RESPONSES: Record<string, unknown> = {
   [`/api/peluches/${SLUG}/reviews/`]: [],
   '/api/content/promo_banner/': { key: 'promo_banner', content_json: { is_active: false }, updated_at: '2026-10-01T00:00:00Z' },
   [`/api/payment/info/${ORDER_NUMBER}/`]: PAYMENT_INFO,
+  [`/api/payment/acceptance/${ORDER_NUMBER}/`]: WOMPI_ACCEPTANCE,
 }
 
 async function mockStorefront(page: Page, testInfo: TestInfo) {
@@ -60,7 +58,6 @@ async function mockStorefront(page: Page, testInfo: TestInfo) {
   if (!baseURL) throw new Error('Purchase form controls require a local baseURL')
   const origin = new URL(baseURL).origin
   await page.route((url) => url.origin !== origin, (route) => route.abort())
-  await page.route('https://sandbox.wompi.co/v1/merchants/**', (route) => route.fulfill({ json: WOMPI_ACCEPTANCE }))
   await page.route(`${origin}/api/**`, (route) => route.fulfill({
     json: API_RESPONSES[new URL(route.request().url()).pathname] ?? {},
   }))
