@@ -1,5 +1,6 @@
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import CommandError
 
+from base_feature_app.management.commands._guards import FakeDataCommand
 from base_feature_app.models import (
     Blog,
     Category,
@@ -13,7 +14,7 @@ from base_feature_app.models import (
 from ._fake_data import FAKE_EMAIL_DOMAIN, FAKE_SLUG_PREFIX, is_fake_blog_title
 
 
-class Command(BaseCommand):
+class Command(FakeDataCommand):
     help = 'Delete fake records created by create_fake_data'
 
     def add_arguments(self, parser):

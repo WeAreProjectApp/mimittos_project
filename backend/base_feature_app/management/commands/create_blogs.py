@@ -4,8 +4,8 @@ import random
 from faker import Faker
 from django.core.files import File
 from django.core.files.base import ContentFile
-from django.core.management.base import BaseCommand
 from PIL import Image, ImageDraw
+from base_feature_app.management.commands._guards import FakeDataCommand
 from base_feature_app.models import Blog
 from django_attachments.models import Attachment, Library
 
@@ -22,7 +22,7 @@ GRADIENT_PALETTES = [
     ((255, 165, 2), (255, 200, 87)),
 ]
 
-class Command(BaseCommand):
+class Command(FakeDataCommand):
     help = 'Create Blog records in the database'
 
     def add_arguments(self, parser):

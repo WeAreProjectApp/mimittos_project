@@ -17,9 +17,9 @@ Usage:
 import io
 import random
 
-from django.core.management.base import BaseCommand
 from django.db import transaction
 
+from base_feature_app.management.commands._guards import FakeDataCommand
 from base_feature_app.models import (
     User,
     Category,
@@ -269,7 +269,7 @@ ORDERS = [
 ]
 
 
-class Command(BaseCommand):
+class Command(FakeDataCommand):
     help = "Seed demo data: categories, colors, sizes, peluches, demo user and orders"
 
     def add_arguments(self, parser):

@@ -132,6 +132,8 @@ Frontend disponible en: `http://localhost:3000`
 
 Un solo comando siembra todo el ambiente de desarrollo:
 
+> **Sólo en desarrollo.** Este comando y todos los de esta sección corren si `DJANGO_ENV` está declarado como `development` (así viene en `.env.example`) o `test`. Si falta o dice otra cosa, se niegan antes de tocar la base y explican por qué. Un sitio publicado, staging incluido, se vuelve a sembrar sólo a propósito, agregando `--allow-production`.
+
 ```bash
 cd backend && source venv/bin/activate
 

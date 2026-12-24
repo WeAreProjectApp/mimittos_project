@@ -10,9 +10,9 @@ import io
 import textwrap
 
 from django.core.files.uploadedfile import InMemoryUploadedFile
-from django.core.management.base import BaseCommand
 from PIL import Image, ImageDraw
 
+from base_feature_app.management.commands._guards import FakeDataCommand
 from base_feature_app.models import Peluch, PeluchColorImage
 from django_attachments.models import Attachment
 
@@ -93,7 +93,7 @@ def _make_image(base_hex: str, label: str, variant: int) -> InMemoryUploadedFile
     return InMemoryUploadedFile(buf, 'file', filename, 'image/jpeg', buf.getbuffer().nbytes, None)
 
 
-class Command(BaseCommand):
+class Command(FakeDataCommand):
     help = 'Seed placeholder color images for demo peluches'
 
     def add_arguments(self, parser):

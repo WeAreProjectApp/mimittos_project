@@ -10,9 +10,9 @@ import random
 import uuid
 from datetime import timedelta
 
-from django.core.management.base import BaseCommand
 from django.utils import timezone
 
+from base_feature_app.management.commands._guards import FakeDataCommand
 from base_feature_app.models import (
     GlobalColor, GlobalSize, Order, OrderItem, PageView, Peluch
 )
@@ -72,7 +72,7 @@ def _session_id() -> str:
     return uuid.uuid4().hex[:20]
 
 
-class Command(BaseCommand):
+class Command(FakeDataCommand):
     help = 'Seed fake PageViews and Orders for analytics testing'
 
     def add_arguments(self, parser):
