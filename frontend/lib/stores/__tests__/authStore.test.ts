@@ -231,9 +231,9 @@ describe('authStore', () => {
     expect(useAuthStore.getState().isAuthenticated).toBe(true);
   });
 
-  it('clears auth state when restoreUser fails', async () => {
+  it('clears auth state when the server refuses the session', async () => {
     mockGetAccessToken.mockReturnValue('access');
-    mockApi.get.mockRejectedValueOnce(new Error('boom'));
+    mockApi.get.mockRejectedValueOnce({ response: { status: 401 } });
     useAuthStore.setState({
       accessToken: 'access',
       refreshToken: 'refresh',
@@ -248,6 +248,29 @@ describe('authStore', () => {
     expect(mockClearTokens).toHaveBeenCalledTimes(1);
     expect(useAuthStore.getState().user).toBeNull();
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
+  });
+
+  it.each([
+    ['a lost connection', new Error('Network Error')],
+    ['an overload', { response: { status: 503 } }],
+    ['a request limit', { response: { status: 429 } }],
+  ])('keeps the stored session when %s stops its check', async (_reason, failure) => {
+    // Fails if a momentary problem while the page loads signs the person out for good.
+    mockGetAccessToken.mockReturnValue('access');
+    mockApi.get.mockRejectedValueOnce(failure);
+    useAuthStore.setState({
+      accessToken: 'access',
+      refreshToken: 'refresh',
+      user: restoredUser,
+      isAuthenticated: true,
+    });
+
+    await act(async () => {
+      await useAuthStore.getState().restoreUser();
+    });
+
+    expect(mockClearTokens).toHaveBeenCalledTimes(0);
+    expect(currentAuth()).toEqual({ accessToken: null, refreshToken: null, user: null, isAuthenticated: false });
   });
 
   describe('restoreUser concurrency', () => {
