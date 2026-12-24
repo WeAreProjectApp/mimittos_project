@@ -37,16 +37,18 @@ def test_send_password_reset_code_success(monkeypatch):
 
 
 @pytest.mark.django_db
-def test_send_password_reset_code_failure(monkeypatch):
+def test_send_password_reset_code_failure(monkeypatch, caplog):
     User = get_user_model()
     user = User.objects.create_user(email='resetfail@example.com', password='pass1234', first_name='Reset')
 
     def fake_send_mail(*_args, **_kwargs):
-        raise RuntimeError('send failed')
+        raise RuntimeError('resetfail@example.com refused')
 
     monkeypatch.setattr(auth_utils, 'send_mail', fake_send_mail)
 
     assert auth_utils.send_password_reset_code(user, '123456') is False
+    assert 'account code email could not be sent (error_type=RuntimeError)' in caplog.messages
+    assert 'resetfail@example.com' not in caplog.text
 
 
 @pytest.mark.django_db
@@ -66,10 +68,12 @@ def test_send_verification_code_success(monkeypatch):
 
 
 @pytest.mark.django_db
-def test_send_verification_code_failure(monkeypatch):
+def test_send_verification_code_failure(monkeypatch, caplog):
     def fake_send_mail(*_args, **_kwargs):
-        raise RuntimeError('send failed')
+        raise RuntimeError('verify@example.com refused')
 
     monkeypatch.setattr(auth_utils, 'send_mail', fake_send_mail)
 
     assert auth_utils.send_verification_code('verify@example.com', '654321') is False
+    assert 'account code email could not be sent (error_type=RuntimeError)' in caplog.messages
+    assert 'verify@example.com' not in caplog.text

@@ -1,6 +1,8 @@
 """
 Authentication utility functions.
 """
+import logging
+
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.exceptions import AuthenticationFailed
 from django.core.mail import send_mail
@@ -8,6 +10,8 @@ from django.conf import settings
 
 from base_feature_app.utils.email_renderer import render_email_html
 from base_feature_app.authentication import user_authentication_rule
+
+logger = logging.getLogger(__name__)
 
 
 def generate_auth_tokens(user):
@@ -65,8 +69,9 @@ El equipo de MIMITTOS 🧸
             html_message=html,
         )
         return True
-    except Exception as e:
-        print(f"Error sending email: {e}")
+    except Exception as exc:
+        # Only the kind of error: the text of some of them holds the address.
+        logger.error('account code email could not be sent (error_type=%s)', type(exc).__name__)
         return False
 
 
@@ -108,6 +113,7 @@ El equipo de MIMITTOS 🧸
             html_message=html,
         )
         return True
-    except Exception as e:
-        print(f"Error sending email: {e}")
+    except Exception as exc:
+        # Only the kind of error: the text of some of them holds the address.
+        logger.error('account code email could not be sent (error_type=%s)', type(exc).__name__)
         return False
