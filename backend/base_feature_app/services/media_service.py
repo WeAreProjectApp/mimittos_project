@@ -3,6 +3,8 @@ import io
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import InMemoryUploadedFile
 
+from base_feature_app.utils.photo_orientation import apply_turn, read_turn
+
 
 class MediaOptimizationService:
     IMAGE_MAX_SIZE = (1200, 1200)
@@ -77,6 +79,7 @@ class MediaOptimizationService:
                 f'Usa una imagen de máximo {max_label}.'
             )
 
+        turn = read_turn(img)
         if img.mode not in ('RGB', 'RGBA'):
             img = img.convert('RGB')
         elif img.mode == 'RGBA':
@@ -87,6 +90,7 @@ class MediaOptimizationService:
             img = bg
 
         img.thumbnail(MediaOptimizationService.IMAGE_MAX_SIZE, Image.LANCZOS)
+        img = apply_turn(img, turn)
 
         output = io.BytesIO()
         img.save(output, format='JPEG', quality=MediaOptimizationService.IMAGE_QUALITY, optimize=True)
