@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { orderService } from '@/lib/services/orderService'
 import { useAuthStore } from '@/lib/stores/authStore'
 import { useRequireAuth } from '@/lib/hooks/useRequireAuth'
+import { onlinePaymentAmount, onlinePaymentLabel, orderTotal } from '@/lib/utils/pricing'
 import type { OrderListItem, OrderStatus } from '@/lib/types'
 
 const STATUS_CONFIG: Record<OrderStatus, { label: string; bg: string; color: string; pulse: boolean }> = {
@@ -27,6 +28,16 @@ function fmt(n: number) { return '$' + n.toLocaleString('es-CO') }
 
 function fmtDate(s: string) {
   return new Date(s).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/** Payment line of an order. A cancelled one has none: nothing is due, and this list does not say whether it was charged. */
+function paymentSummary(order: OrderListItem): string | null {
+  if (order.status === 'cancelled') return null
+  const amounts = `${fmt(onlinePaymentAmount(order))} · Saldo ${fmt(order.balance_amount)}`
+  if (order.status === 'pending_payment') {
+    return `${order.payment_mode === 'full' ? 'Pago' : 'Abono'} pendiente ${amounts}`
+  }
+  return `${onlinePaymentLabel(order.payment_mode)} ${amounts}`
 }
 
 export default function OrdersPage() {
@@ -134,6 +145,7 @@ export default function OrdersPage() {
             </div>
           ) : visible.map((order) => {
             const sc = STATUS_CONFIG[order.status]
+            const payment = paymentSummary(order)
 
             return (
               <div key={order.order_number} style={{ background: '#fff', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-sm)', marginBottom: 16, overflow: 'hidden' }}>
@@ -141,7 +153,7 @@ export default function OrdersPage() {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4" style={{ padding: '18px 24px', alignItems: 'center', background: 'var(--cream-warm)', borderBottom: '1px dashed rgba(212,132,138,.2)' }}>
                   <div><div style={cellLbl}>Pedido</div><div style={cellVal}>{order.order_number}</div></div>
                   <div><div style={cellLbl}>Fecha</div><div style={cellVal}>{fmtDate(order.created_at)}</div></div>
-                  <div><div style={cellLbl}>Total</div><div style={{ ...cellVal, color: 'var(--terracotta)', fontSize: 16 }}>{fmt(order.total_amount)}</div></div>
+                  <div><div style={cellLbl}>Total</div><div style={{ ...cellVal, color: 'var(--terracotta)', fontSize: 16 }}>{fmt(orderTotal(order))}</div></div>
                   <div>
                     <div style={cellLbl}>Estado</div>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 999, fontSize: 11, fontWeight: 700, letterSpacing: '.04em', background: sc.bg, color: sc.color }}>
@@ -156,9 +168,11 @@ export default function OrdersPage() {
                   <div style={{ flex: 1, minWidth: 200 }}>
                     <span style={{ fontSize: 13, color: 'var(--gray-warm)' }}>{order.city}, {order.department}</span>
                   </div>
-                  <span style={{ display: 'inline-flex', gap: 6, padding: '6px 10px', borderRadius: 8, fontSize: 11, fontWeight: 700, background: '#FFF3E0', color: '#E65100' }}>
-                    💳 Abono {fmt(order.deposit_amount)} · Saldo {fmt(order.balance_amount)}
-                  </span>
+                  {payment && (
+                    <span style={{ display: 'inline-flex', gap: 6, padding: '6px 10px', borderRadius: 8, fontSize: 11, fontWeight: 700, background: '#FFF3E0', color: '#E65100' }}>
+                      💳 {payment}
+                    </span>
+                  )}
                   <div style={{ display: 'flex', gap: 8 }}>
                     <Link href={`/tracking?order=${order.order_number}`} style={{ padding: '9px 16px', borderRadius: 999, fontSize: 12, fontWeight: 700, background: 'var(--coral)', color: '#fff', textDecoration: 'none' }}>
                       Seguimiento →

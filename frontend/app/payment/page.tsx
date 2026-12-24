@@ -8,6 +8,7 @@ import { Suspense, useEffect, useState } from 'react'
 import { paymentService, type AcceptanceTokens, type PaymentInfo, type PseBank } from '@/lib/services/paymentService'
 import OrderAccessRecovery from '@/components/orders/OrderAccessRecovery'
 import { forgetOrderAccess, isOrderAccessRequired } from '@/lib/utils/orderAccess'
+import { onlinePaymentLabel, orderTotal } from '@/lib/utils/pricing'
 
 type Method = 'CARD' | 'NEQUI' | 'PSE' | 'BANCOLOMBIA_TRANSFER'
 
@@ -317,14 +318,14 @@ function PaymentContent() {
               </div>
               {deposit > 0 && (
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: 11, color: 'var(--gray-warm)', marginBottom: 2 }}>Abono (50%)</div>
+                  <div style={{ fontSize: 11, color: 'var(--gray-warm)', marginBottom: 2 }}>{onlinePaymentLabel(info.payment_mode)}</div>
                   <div style={{ fontFamily: "'Quicksand', sans-serif", fontWeight: 800, color: 'var(--terracotta)', fontSize: 22 }}>{fmt(deposit)}</div>
                 </div>
               )}
             </div>
             {info?.total_amount && info.total_amount > 0 && (
               <div style={{ borderTop: '1px dashed rgba(27,42,74,.1)', paddingTop: 10, display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--gray-warm)' }}>
-                <span>Total del pedido: <b style={{ color: 'var(--navy)' }}>{fmt(info.total_amount)}</b></span>
+                <span>Total del pedido: <b style={{ color: 'var(--navy)' }}>{fmt(orderTotal(info))}</b>{info.shipping_amount > 0 && ' (con envío)'}</span>
                 <span>Saldo al recibir: <b style={{ color: 'var(--navy)' }}>{fmt(info.balance_amount)}</b></span>
               </div>
             )}

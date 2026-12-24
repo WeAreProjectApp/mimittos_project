@@ -1,4 +1,4 @@
-import { roundToHundred, computeDeposit } from '@/lib/utils/pricing'
+import { roundToHundred, computeDeposit, onlinePaymentAmount, orderTotal } from '@/lib/utils/pricing'
 
 describe('roundToHundred', () => {
   it('rounds 99999 up to 100000', () => {
@@ -21,5 +21,29 @@ describe('computeDeposit', () => {
 
   it('rounds the 50% of an odd total to the nearest 100', () => {
     expect(computeDeposit(81234, 50)).toBe(40600)
+  })
+})
+
+describe('onlinePaymentAmount', () => {
+  it('returns what was charged for an order paid in full', () => {
+    // Fails if someone who paid everything is shown the deposit they did not choose.
+    expect(onlinePaymentAmount({ payment_mode: 'full', amount_paid_now: 115200, deposit_amount: 64000 })).toBe(115200)
+  })
+
+  it('returns the deposit of an order older than the charged amount', () => {
+    // Fails if the orders created before that field existed are shown as $0.
+    expect(onlinePaymentAmount({ payment_mode: 'deposit', amount_paid_now: 0, deposit_amount: 64000 })).toBe(64000)
+  })
+})
+
+describe('orderTotal', () => {
+  it('adds the shipping, which a deposit leaves for the delivery', () => {
+    // Products for 200000, half paid now, 15000 of shipping. Fails if the shipping is left out of the total.
+    expect(orderTotal({ payment_mode: 'deposit', amount_paid_now: 100000, deposit_amount: 100000, balance_amount: 115000 })).toBe(215000)
+  })
+
+  it('takes off the discount of a full payment', () => {
+    // Products for 200000, 10000 of discount, 15000 of shipping. Fails if the total ignores the discount.
+    expect(orderTotal({ payment_mode: 'full', amount_paid_now: 205000, deposit_amount: 100000, balance_amount: 0 })).toBe(205000)
   })
 })

@@ -38,6 +38,62 @@ describe('OrdersPage', () => {
     })
   })
 
+  const customerOrder = {
+    order_number: 'PELUCH-TEST-0002',
+    status: 'payment_confirmed',
+    total_amount: 128000,
+    deposit_amount: 64000,
+    city: 'Bogotá',
+    department: 'Cundinamarca',
+    customer_name: 'Ana García',
+    created_at: '2026-04-20T10:00:00Z',
+  }
+  const FULL_PAYMENT = { payment_mode: 'full', amount_paid_now: 115200, balance_amount: 0 }
+  const DEPOSIT = { payment_mode: 'deposit', amount_paid_now: 64000, balance_amount: 64000 }
+
+  it.each([
+    { payment: 'a full payment', amounts: FULL_PAYMENT, summary: '💳 Pago completo $115.200 · Saldo $0' },
+    { payment: 'a deposit', amounts: DEPOSIT, summary: '💳 Abono $64.000 · Saldo $64.000' },
+  ])('shows what was charged for $payment', async ({ amounts, summary }) => {
+    // Fails if someone who paid everything sees the deposit they did not choose.
+    mockGetMyOrders.mockResolvedValue([{ ...customerOrder, ...amounts }])
+
+    render(<OrdersPage />)
+
+    expect(await screen.findByText(summary)).toBeInTheDocument()
+  })
+
+  it('shows the total that the customer pays, with the discount taken off', async () => {
+    // Fails if the total is only the products, and does not match what the customer paid.
+    mockGetMyOrders.mockResolvedValue([{ ...customerOrder, ...FULL_PAYMENT }])
+
+    render(<OrdersPage />)
+
+    expect(await screen.findByText('$115.200')).toBeInTheDocument()
+  })
+
+  it.each([
+    { payment: 'a full payment', amounts: FULL_PAYMENT, summary: '💳 Pago pendiente $115.200 · Saldo $0' },
+    { payment: 'a deposit', amounts: DEPOSIT, summary: '💳 Abono pendiente $64.000 · Saldo $64.000' },
+  ])('says that $payment is still pending', async ({ amounts, summary }) => {
+    // Fails if someone who left without paying reads that the order is already paid.
+    mockGetMyOrders.mockResolvedValue([{ ...customerOrder, ...amounts, status: 'pending_payment' }])
+
+    render(<OrdersPage />)
+
+    expect(await screen.findByText(summary)).toBeInTheDocument()
+  })
+
+  it('says nothing about the payment of a cancelled order', async () => {
+    // Fails if someone whose bank declined the payment reads that everything was charged.
+    mockGetMyOrders.mockResolvedValue([{ ...customerOrder, ...FULL_PAYMENT, status: 'cancelled' }])
+
+    render(<OrdersPage />)
+
+    expect(await screen.findByText('CANCELADO')).toBeInTheDocument()
+    expect(screen.queryByText(/💳/)).not.toBeInTheDocument()
+  })
+
   it('renders empty orders state after data loads', async () => {
     render(<OrdersPage />)
     await waitFor(() => {
