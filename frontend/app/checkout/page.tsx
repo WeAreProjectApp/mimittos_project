@@ -145,7 +145,7 @@ export default function CheckoutPage() {
           Un abrazo de distancia ♡
         </h1>
         <p style={{ color: 'var(--gray-warm)', fontSize: 16, marginTop: 10, maxWidth: 600, lineHeight: 1.55 }}>
-          Completa tus datos, elige cómo querés pagar y serás redirigido a Wompi de forma segura.
+          Completa tus datos, elige cómo quieres pagar y serás redirigido a Wompi de forma segura.
         </p>
       </div>
 
@@ -215,7 +215,7 @@ export default function CheckoutPage() {
             <div style={cardStyle}>
               <h3 style={cardHeadStyle}><span style={cardNumStyle}>3</span> Modalidad de pago</h3>
               <p style={{ color: 'var(--gray-warm)', fontSize: 14, marginBottom: 18 }}>
-                Elige cómo querés pagar. El cobro se hace por <strong>Wompi</strong> (tarjetas, PSE, Nequi, etc.).
+                Elige cómo quieres pagar. El cobro se hace por <strong>Wompi</strong> (tarjetas, PSE, Nequi, etc.).
               </p>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -227,7 +227,7 @@ export default function CheckoutPage() {
                       <b style={{ fontFamily: "'Quicksand', sans-serif", color: 'var(--terracotta)', fontSize: 17 }}>{fmt(deposit)}</b>
                     </div>
                     <div style={{ fontSize: 12.5, color: 'var(--gray-warm)', marginTop: 4 }}>
-                      Hoy pagás solo el anticipo. El saldo {shipping > 0 && '+ envío '}({fmt(subtotal - deposit + shipping)}) se cancela al recibir.
+                      Hoy pagas solo el anticipo. El saldo {shipping > 0 && '+ envío '}({fmt(subtotal - deposit + shipping)}) se cancela al recibir.
                     </div>
                   </div>
                 </label>
@@ -244,8 +244,8 @@ export default function CheckoutPage() {
                     </div>
                     <div style={{ fontSize: 12.5, color: 'var(--gray-warm)', marginTop: 4 }}>
                       {fullDiscount > 0
-                        ? 'Aprovechás el descuento por pago anticipado. No pagás nada al recibir.'
-                        : 'Pagás todo hoy. Nada al recibir. Sin descuento adicional para este carrito.'}
+                        ? 'Aprovechas el descuento por pago anticipado. No pagas nada al recibir.'
+                        : 'Pagas todo hoy. Nada al recibir. Sin descuento adicional para este carrito.'}
                     </div>
                   </div>
                 </label>
@@ -318,7 +318,7 @@ export default function CheckoutPage() {
             <div style={sumRow}><span style={{ color: 'var(--navy)', fontWeight: 700 }}>Total a pagar hoy</span><b style={{ fontFamily: "'Quicksand', sans-serif", fontSize: 22, color: 'var(--terracotta)' }}>{fmt(amountPaidNow)}</b></div>
             {balanceAtDelivery > 0 && (
               <div style={{ ...sumRow, fontSize: 12, color: 'var(--gray-warm)' }}>
-                <span>Pagás al recibir</span>
+                <span>Pagas al recibir</span>
                 <b>{fmt(balanceAtDelivery)}</b>
               </div>
             )}

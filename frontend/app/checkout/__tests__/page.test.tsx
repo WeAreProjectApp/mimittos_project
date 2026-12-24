@@ -96,8 +96,8 @@ describe('CheckoutPage', () => {
   })
 
   it.each([
-    { shop: 'ships for free', shipping: 0, deposit: 'Hoy pagás solo el anticipo. El saldo ($64.000) se cancela al recibir.' },
-    { shop: 'charges the shipping', shipping: 12000, deposit: 'Hoy pagás solo el anticipo. El saldo + envío ($76.000) se cancela al recibir.' },
+    { shop: 'ships for free', shipping: 0, deposit: 'Hoy pagas solo el anticipo. El saldo ($64.000) se cancela al recibir.' },
+    { shop: 'charges the shipping', shipping: 12000, deposit: 'Hoy pagas solo el anticipo. El saldo + envío ($76.000) se cancela al recibir.' },
   ])('says what is paid at delivery when the shop $shop', async ({ shipping, deposit }) => {
     // Fails if the checkout names a shipping that nobody pays, or hides one that is charged.
     mockCalcDeposit.mockReturnValueOnce(64000)
@@ -105,7 +105,7 @@ describe('CheckoutPage', () => {
     setCartState({ items: [peluchItem], clearCart: jest.fn() })
     render(<CheckoutPage />)
 
-    expect(await screen.findByText(/^Hoy pagás solo el anticipo/)).toHaveTextContent(deposit)
+    expect(await screen.findByText(/^Hoy pagas solo el anticipo/)).toHaveTextContent(deposit)
   })
 
   it('enables submit button after accepting terms', async () => {
