@@ -10,7 +10,7 @@ import { peluchService } from '@/lib/services/peluchService'
 import { useAuthStore } from '@/lib/stores/authStore'
 import { useCartStore } from '@/lib/stores/cartStore'
 import { usePageView } from '@/lib/hooks/usePageView'
-import { computeDeposit } from '@/lib/utils/pricing'
+import { computeDeposit, roundToHundred } from '@/lib/utils/pricing'
 import type { CartItem, PeluchDetail, PeluchSizePrice, Review } from '@/lib/types'
 
 const BADGE_LABELS: Record<string, string> = {
@@ -215,6 +215,8 @@ export default function PeluchDetailPage() {
   const total = (unitPrice + personalizationCost) * qty
   const depositPct = activeSizePrice?.deposit_percentage ?? 50
   const deposit = computeDeposit(total, depositPct)
+  // Paid on delivery with the balance, for each peluch: the same sum as in the cart.
+  const shipping = activeSizePrice?.free_shipping ? 0 : roundToHundred((activeSizePrice?.shipping_cost ?? 0) * qty)
 
   function uploadErrorMessage(err: unknown, fallback: string) {
     const detail = (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail
@@ -605,7 +607,7 @@ export default function PeluchDetailPage() {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 22 }}>
             {[
               { icon: 'M2 5h20v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5zM2 10h20', title: `Abono ${depositPct}%`, sub: `Pagas ${fmt(deposit)} hoy vía Wompi` },
-              { icon: 'M5 12V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4M21 15a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3h18z', title: 'Saldo contraentrega', sub: `Paga ${fmt(total - deposit)} al recibir` },
+              { icon: 'M5 12V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v4M21 15a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3h18z', title: 'Saldo contraentrega', sub: `Paga ${fmt(total - deposit + shipping)} al recibir${shipping > 0 ? ' (con envío)' : ''}` },
             ].map(({ icon, title, sub }) => (
               <div key={title} style={{ background: '#fff', border: '1px solid rgba(212,132,138,.2)', borderRadius: 14, padding: '12px 14px', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
                 <div style={{ width: 32, height: 32, background: 'var(--pink-melo)', color: 'var(--coral)', borderRadius: 10, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
