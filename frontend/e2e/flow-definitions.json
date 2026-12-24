@@ -698,6 +698,19 @@
         "error"
       ]
     },
+    "backoffice-navigation": {
+      "name": "Navigate backoffice across viewport sizes",
+      "module": "backoffice",
+      "roles": [
+        "staff"
+      ],
+      "priority": "P3",
+      "description": "Staff opens the drawer below 1024 px or uses the fixed sidebar at larger widths, navigates to the order list, dismisses the drawer outside its links and preserves usable navigation after rotation",
+      "expectedSpecs": 1,
+      "outcomes": [
+        "success"
+      ]
+    },
     "backoffice-login": {
       "name": "Staff sign-in via /sign-in",
       "module": "backoffice",
