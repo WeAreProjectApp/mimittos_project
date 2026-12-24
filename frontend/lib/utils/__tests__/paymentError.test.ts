@@ -47,7 +47,7 @@ describe('paymentErrorMessage', () => {
   it.each(unknownResults)('asks to look for the charge before paying again when $name', ({ error }) => {
     // Fails if a buyer who may have been charged is told to try again.
     expect(paymentErrorMessage(error, 'NEQUI')).toBe(
-      'No sabemos si tu pago entró. Antes de intentar otra vez, espera un minuto y mira en Nequi o en tu banco: si el cobro está, no pagues de nuevo.',
+      'No sabemos si tu pago entró, y puede tardar hasta media hora en saberse. Mira en Nequi o en tu banco: si el cobro está, no pagues de nuevo ni hagas otro pedido.',
     )
   })
 
