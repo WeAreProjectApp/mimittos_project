@@ -1,25 +1,12 @@
 import { test, expect } from '../test-with-coverage';
 import type { Page } from '@playwright/test';
 import type { PeluchDetail } from '../../lib/types';
-import { waitForPageLoad } from '../fixtures';
 import {
   PELUCH_DETAIL_SIZE_COLOR,
   PELUCH_DETAIL_HUELLA,
   PELUCH_DETAIL_CORAZON,
   PELUCH_DETAIL_AUDIO,
 } from '../helpers/flow-tags';
-
-async function navigateToFirstPeluch(page: Page) {
-  await page.goto('/catalog');
-  await waitForPageLoad(page);
-  const cards = page.locator('a[href^="/peluches/"]');
-  const count = await cards.count();
-  if (count === 0) return false;
-  // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-  await cards.first().click();
-  await waitForPageLoad(page);
-  return true;
-}
 
 // Offers a priced huella and a priced corazón, so both inputs render on the detail page.
 const PERSONALIZED_PELUCH: PeluchDetail = {
@@ -34,13 +21,17 @@ const PERSONALIZED_PELUCH: PeluchDetail = {
   view_count: 0, huella_extra_cost: 15000, corazon_extra_cost: 12000, audio_extra_cost: 0, created_at: '', updated_at: '',
 };
 
+const WITH_AUDIO: Partial<PeluchDetail> = { has_audio: true, audio_extra_cost: 18000 };
+const AUDIO_FILE = { name: 'mensaje.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('audio') };
+
 type OrderPayload = { items: Array<Record<string, unknown>> };
 
-async function openPersonalizedPeluch(page: Page) {
-  await page.route('**/api/categories/', (route) => route.fulfill({ json: [PERSONALIZED_PELUCH.category] }));
-  await page.route('**/api/sizes/', (route) => route.fulfill({ json: [PERSONALIZED_PELUCH.size_prices[0].size] }));
-  await page.route(/\/api\/peluches\/(?:\?.*)?$/, (route) => route.fulfill({ json: [PERSONALIZED_PELUCH] }));
-  await page.route('**/api/peluches/osito-personalizable/', (route) => route.fulfill({ json: PERSONALIZED_PELUCH }));
+async function openPersonalizedPeluch(page: Page, changes: Partial<PeluchDetail> = {}) {
+  const peluch = { ...PERSONALIZED_PELUCH, ...changes };
+  await page.route('**/api/categories/', (route) => route.fulfill({ json: [peluch.category] }));
+  await page.route('**/api/sizes/', (route) => route.fulfill({ json: peluch.size_prices.map((option) => option.size) }));
+  await page.route(/\/api\/peluches\/(?:\?.*)?$/, (route) => route.fulfill({ json: [peluch] }));
+  await page.route('**/api/peluches/osito-personalizable/', (route) => route.fulfill({ json: peluch }));
   await page.route('**/api/peluches/osito-personalizable/reviews/', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/orders/', (route) => route.fulfill({ status: 201, json: {
     order_number: 'MMT-PERSONALIZADO', total_amount: 95000, deposit_amount: 47500, balance_amount: 47500,
@@ -72,50 +63,50 @@ async function submitOrderFromCart(page: Page): Promise<OrderPayload> {
 }
 
 test.describe('Peluch Detail — Personalization', () => {
-  test('should select size and color on peluch detail page',
+  test('shows the price and the names of the chosen size and color',
     { tag: [...PELUCH_DETAIL_SIZE_COLOR, '@outcome:display'] },
     async ({ page }) => {
-      const found = await navigateToFirstPeluch(page);
-      if (!found) return;
+      // Fails if another size keeps the price of the first one, or if the page names a color that was not chosen.
+      const [medium] = PERSONALIZED_PELUCH.size_prices;
+      const [coral] = PERSONALIZED_PELUCH.available_colors;
+      const large = { ...medium, id: 2, size: { id: 22, label: 'Grande', slug: 'grande', cm: '45 cm', sort_order: 2 }, price: 120000 };
+      const lilac = { ...coral, id: 32, name: 'Lila', slug: 'lila', hex_code: '#c8a2c8', sort_order: 2 };
+      await openPersonalizedPeluch(page, { size_prices: [medium, large], available_colors: [coral, lilac] });
+      await expect(page.getByRole('button', { name: 'Agregar · $80.000', exact: true })).toBeVisible();
 
-      await expect(page).toHaveURL(/.*peluches\/.+/);
+      await page.getByText('Grande', { exact: true }).click();
+      await page.getByText('Lila', { exact: true }).click();
 
-      // Size section
-      const sizeLabel = page.getByText('Tamaño');
-      if (await sizeLabel.isVisible()) {
-        // quality: allow-fragile-selector (size options are divs keyed by size data; scoped by cm text pattern)
-        const sizeOptions = page.locator('div').filter({ hasText: /\d+cm/ }).filter({ hasText: /\$/ });
-        const sizeCount = await sizeOptions.count();
+      await expect(page.getByText('Grande · 45 cm', { exact: true })).toBeVisible();
+      await expect(page.getByText('Color del peluche', { exact: true }).locator('..')).toHaveText('Color del pelucheLila');
+      await expect(page.getByRole('button', { name: 'Agregar · $120.000', exact: true })).toBeVisible();
+    }
+  );
 
-        if (sizeCount > 1) {
-          // quality: allow-fragile-selector (size options are divs driven by catalog data; second option picked to test toggle)
-          await sizeOptions.nth(1).click();
-          await expect(sizeLabel).toBeVisible();
-        } else if (sizeCount === 1) {
-          // quality: allow-fragile-selector (only one size available; first is the only choice)
-          await sizeOptions.first().click();
-          await expect(sizeLabel).toBeVisible();
-        }
-      }
+  test('shows what the huella name adds to the price',
+    { tag: [...PELUCH_DETAIL_HUELLA, '@outcome:display'] },
+    async ({ page }) => {
+      // Fails if the page hides what the name adds to the price.
+      await openPersonalizedPeluch(page);
+      await page.getByPlaceholder('Escribe el nombre aquí...').fill('Luna');
 
-      // Color section
-      const colorLabel = page.getByText('Color del peluche');
-      if (await colorLabel.isVisible()) {
-        // quality: allow-fragile-selector (color swatches are circular divs with hex background; first swatch is the default, click second if available)
-        const colorSection = page.locator('div').filter({ has: colorLabel }).last();
-        const colorNames = colorSection.locator('span').filter({ hasText: /\w+/ });
-        const colorCount = await colorNames.count();
+      await expect(page.getByTestId('personalization-breakdown')).toContainText('Huella');
+      await expect(page.getByTestId('personalization-breakdown')).toContainText('+$15.000');
+      await expect(page.getByRole('button', { name: 'Agregar · $95.000', exact: true })).toBeVisible();
+    }
+  );
 
-        if (colorCount > 1) {
-          // quality: allow-fragile-selector (color swatches are data-driven; second swatch tests toggle from default)
-          await colorNames.nth(1).click();
-        } else if (colorCount === 1) {
-          // quality: allow-fragile-selector (only one color available; first is the only choice)
-          await colorNames.first().click();
-        }
+  test('shows what the corazón phrase adds to the price and its length',
+    { tag: [...PELUCH_DETAIL_CORAZON, '@outcome:display'] },
+    async ({ page }) => {
+      // Fails if the page hides what the phrase adds to the price or how much of it is used.
+      await openPersonalizedPeluch(page);
+      await page.getByPlaceholder('Una frase especial (máx. 50 caracteres)').fill('Te quiero mucho');
 
-        await expect(colorLabel).toBeVisible();
-      }
+      await expect(page.getByText('15/50', { exact: true })).toBeVisible();
+      await expect(page.getByTestId('personalization-breakdown')).toContainText('Corazón personalizado');
+      await expect(page.getByTestId('personalization-breakdown')).toContainText('+$12.000');
+      await expect(page.getByRole('button', { name: 'Agregar · $92.000', exact: true })).toBeVisible();
     }
   );
 
@@ -145,28 +136,61 @@ test.describe('Peluch Detail — Personalization', () => {
     }
   );
 
-  test('should upload a personalization audio on the peluch detail page',
-    { tag: [...PELUCH_DETAIL_AUDIO] },
+  test('shows the uploaded audio and sends it with the order',
+    { tag: [...PELUCH_DETAIL_AUDIO, '@outcome:display', '@outcome:success'] },
     async ({ page }) => {
-      const found = await navigateToFirstPeluch(page);
-      if (!found) return;
+      // Fails if the page does not say which audio it took, or if that audio never reaches the order.
+      await openPersonalizedPeluch(page, WITH_AUDIO);
+      await page.route('**/api/media/upload/', (route) => route.fulfill({ status: 201, json: {
+        media_id: 71, media_token: 'audio-token', file_url: '/media/mensaje.mp3', duration_sec: 12, file_size_kb: 190,
+      } }));
 
-      await expect(page).toHaveURL(/.*peluches\/.+/);
+      await page.getByTestId('audio-upload-input').setInputFiles(AUDIO_FILE);
 
-      const audioSection = page.getByText(/🔊 Audio personalizado/);
-      if (!await audioSection.isVisible()) return;
+      await expect(page.getByTestId('audio-uploaded')).toContainText('mensaje.mp3 · 12.0s · 190 KB');
+      await expect(page.getByRole('button', { name: 'Agregar · $98.000', exact: true })).toBeVisible();
+      const payload = await submitOrderFromDetail(page);
 
-      // Select an audio file through the hidden file input — the real
-      // audio-personalization action the "Subir audio" button delegates to.
-      // quality: allow-fragile-selector (audio upload is the only file input on the peluch detail page)
-      await page.locator('input[type="file"]').first().setInputFiles({
-        name: 'mensaje-audio.mp3',
-        mimeType: 'audio/mpeg',
-        buffer: Buffer.from('fake-audio-bytes'),
+      expect(payload.items[0]).toEqual(expect.objectContaining({ has_audio: true, audio_media_id: 71, audio_media_token: 'audio-token' }));
+    }
+  );
+
+  test('says why the store rejected the audio',
+    { tag: [...PELUCH_DETAIL_AUDIO, '@outcome:error'] },
+    async ({ page }) => {
+      // Fails if a rejected audio looks uploaded, is charged, or hides its reason.
+      await openPersonalizedPeluch(page, WITH_AUDIO);
+      await page.route('**/api/media/upload/', (route) => route.fulfill({ status: 400, json: { detail: 'Formato de audio no permitido.' } }));
+
+      await page.getByTestId('audio-upload-input').setInputFiles(AUDIO_FILE);
+
+      await expect(page.getByRole('alert').filter({ hasText: 'Formato de audio no permitido.' })).toBeVisible();
+      await expect(page.getByTestId('audio-uploaded')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Agregar · $80.000', exact: true })).toBeVisible();
+    }
+  );
+
+  test('lets the visitor upload the audio again after a failure',
+    { tag: [...PELUCH_DETAIL_AUDIO, '@outcome:failure'] },
+    async ({ page }) => {
+      // Fails if a failed upload leaves the visitor without a message or without a way to try again.
+      await openPersonalizedPeluch(page, WITH_AUDIO);
+      let uploads = 0;
+      await page.route('**/api/media/upload/', (route) => {
+        uploads += 1;
+        if (uploads === 1) return route.fulfill({ status: 503, json: {} });
+        return route.fulfill({ status: 201, json: {
+          media_id: 72, media_token: 'retry-token', file_url: '/media/mensaje.mp3', duration_sec: 12, file_size_kb: 190,
+        } });
       });
 
-      // The upload control stays available after selecting the file.
-      await expect(page.getByRole('button', { name: /Subir audio/i })).toBeVisible();
+      await page.getByTestId('audio-upload-input').setInputFiles(AUDIO_FILE);
+      await expect(page.getByRole('alert').filter({ hasText: 'No se pudo subir el audio. Intenta de nuevo.' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Subir audio (máx. 30s)', exact: true })).toBeEnabled();
+      await page.getByTestId('audio-upload-input').setInputFiles({ ...AUDIO_FILE, name: 'otra-vez.mp3' });
+
+      await expect(page.getByTestId('audio-uploaded')).toContainText('otra-vez.mp3 · 12.0s · 190 KB');
+      expect(uploads).toBe(2);
     }
   );
 });

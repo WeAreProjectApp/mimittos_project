@@ -56,6 +56,7 @@ Use this document to understand each flow's steps, branching conditions, role re
 | `auth-registration-verify` | Email Verification | auth | P2 | guest | `/sign-up` |
 | `payment-page-display` | Payment Page | payment | P1 | shared | `/payment` |
 | `order-confirmed-display` | Order Confirmed | payment | P1 | shared | `/order-confirmed` |
+| `review-display` | Read Reviews | reviews | P2 | shared | `/peluches/[slug]` |
 | `review-submit` | Submit Review | reviews | P2 | user | `/peluches/[slug]` |
 | `backoffice-login` | Staff Sign-In | backoffice | P2 | staff | `/sign-in` |
 | `backoffice-dashboard-display` | Backoffice Dashboard | backoffice | P2 | staff | `/backoffice` |
@@ -794,6 +795,31 @@ denial stops further status checks and returns to recovery.
 ---
 
 ## Reviews Module
+
+### review-display
+
+| Field | Value |
+|-------|-------|
+| **Priority** | P2 |
+| **Roles** | shared |
+| **Frontend route** | `/peluches/[slug]` |
+| **API endpoints** | `GET /api/peluches/{slug}/reviews/` |
+
+**Preconditions:** The peluch has at least one approved review.
+
+**Steps:**
+
+1. User opens a product from `/catalog` and lands on `/peluches/[slug]`.
+2. The reviews section shows the comment of each approved review.
+
+**Branching conditions:**
+
+| Condition | Behavior |
+|-----------|----------|
+| Not authenticated | Reviews are readable; the section links to **Iniciar sesión** instead of the form |
+| The signed-in user already reviewed this peluch | Their review is shown and the form is hidden |
+
+---
 
 ### review-submit
 

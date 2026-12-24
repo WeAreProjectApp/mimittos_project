@@ -26,7 +26,7 @@
       "expectedSpecs": 0,
       "outcomes": [],
       "knownGaps": [
-        "Dead nav path: no CTA/link from home page (or header/footer) to /blogs exists in the app since the v9038819 redesign. page.tsx (frontend/app/page.tsx) has zero blog references; BlogCarousel.tsx is unused (grep: only self-referenced + its own jest test); Header.tsx NAV_LINKS = Inicio/Catálogo/Historia/Contacto (no Blogs). Existing test ('should navigate from home to blog detail', frontend/e2e/app/user-flows.spec.ts:6-30) always falls into its 'else' branch (page.goto('/blogs')) since 'text=Read blogs' never matches, so it never actually exercises home-page navigation despite the flow name. The /blogs feature itself IS live and reachable by direct URL / already covered by blog-list-view + blog-detail-view."
+        "Dead nav path: no CTA/link from home page (or header/footer) to /blogs exists in the app since the v9038819 redesign. page.tsx (frontend/app/page.tsx) has zero blog references; BlogCarousel.tsx is unused (grep: only self-referenced + its own jest test); Header.tsx NAV_LINKS = Inicio/Catálogo/Historia/Contacto (no Blogs). The test with this name was removed: it always opened /blogs by its address and never used a link of the home page. The /blogs feature itself IS live and reachable by direct URL / already covered by blog-list-view + blog-detail-view."
       ]
     },
     "home-to-catalog": {
@@ -518,7 +518,7 @@
         "failure"
       ],
       "knownGaps": [
-        "Real POST (mediaService.uploadAudio) with real success (audioMediaId set, 'Audio listo' + player render, frontend/app/peluches/[slug]/page.tsx:510-524) and error paths: a client-side size-limit rejection before any network call (page.tsx:208-212, distinct copy 'El archivo es demasiado grande...') and a server-side reject surfaced via audioError with the backend's `detail` message (page.tsx:220-224, backend/base_feature_app/views/media_views.py:39-47). The one existing test (frontend/e2e/app/peluch-detail.spec.ts:114-137) uploads fake non-audio bytes against the REAL backend and only asserts the upload button's initial label stays visible — it neither asserts a specific error message nor a successful upload, so it is weak evidence at best for whichever path it happens to hit."
+        "No test reaches the size limit that the page checks before uploading (10 MB, 'El archivo es demasiado grande. Máximo 10MB.'). The upload itself, its rejection and its failure are covered with a simulated API."
       ]
     },
     "checkout-wompi-redirect": {
@@ -694,6 +694,19 @@
         "success",
         "error",
         "failure"
+      ]
+    },
+    "review-display": {
+      "name": "Read peluch reviews",
+      "module": "reviews",
+      "roles": [
+        "shared"
+      ],
+      "priority": "P2",
+      "description": "Anyone reads the approved reviews on /peluches/[slug]. A guest also sees the link to sign in; a buyer who already reviewed the peluch does not see the form.",
+      "expectedSpecs": 1,
+      "outcomes": [
+        "display"
       ]
     },
     "review-submit": {
