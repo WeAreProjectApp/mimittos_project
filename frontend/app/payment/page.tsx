@@ -8,6 +8,7 @@ import { Suspense, useEffect, useState } from 'react'
 import { paymentService, type AcceptanceTokens, type PaymentInfo, type PseBank } from '@/lib/services/paymentService'
 import OrderAccessRecovery from '@/components/orders/OrderAccessRecovery'
 import { forgetOrderAccess, isOrderAccessRequired } from '@/lib/utils/orderAccess'
+import { onlinePaymentLabel } from '@/lib/utils/pricing'
 
 type Method = 'CARD' | 'NEQUI' | 'PSE' | 'BANCOLOMBIA_TRANSFER'
 
@@ -317,7 +318,7 @@ function PaymentContent() {
               </div>
               {deposit > 0 && (
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: 11, color: 'var(--gray-warm)', marginBottom: 2 }}>Abono (50%)</div>
+                  <div style={{ fontSize: 11, color: 'var(--gray-warm)', marginBottom: 2 }}>{onlinePaymentLabel(info.payment_mode)}</div>
                   <div style={{ fontFamily: "'Quicksand', sans-serif", fontWeight: 800, color: 'var(--terracotta)', fontSize: 22 }}>{fmt(deposit)}</div>
                 </div>
               )}

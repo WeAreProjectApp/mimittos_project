@@ -41,6 +41,7 @@ function OrderConfirmedContent() {
   const [declineReason, setDeclineReason] = useState('')
   const [methodType, setMethodType] = useState('')
   const [amountInCents, setAmountInCents] = useState(0)
+  const [paidInFull, setPaidInFull] = useState(false)
   const [nequiSecondsLeft, setNequiSecondsLeft] = useState(NEQUI_TIMEOUT_SECONDS)
   const confirmed = outcome === 'approved'
   const declined = outcome === 'declined'
@@ -59,6 +60,7 @@ function OrderConfirmedContent() {
       if (cancelled) return
       setCustomerEmail(data.customer_email)
       setAmountInCents(data.amount_in_cents)
+      setPaidInFull(data.payment_mode === 'full')
       if (data.status === 'approved') setOutcome('approved')
       else if (['declined', 'voided', 'error'].includes(data.status)) setOutcome('declined')
       setAuthorizedOrder(orderNumber)
@@ -270,7 +272,7 @@ function OrderConfirmedContent() {
           )}
           <p style={{ color: 'var(--gray-warm)', fontSize: 15, lineHeight: 1.6, margin: 0 }}>
             {confirmed
-              ? 'Tu abono fue procesado exitosamente. Comenzaremos a producir tu peluche muy pronto.'
+              ? `Tu ${paidInFull ? 'pago' : 'abono'} fue procesado exitosamente. Comenzaremos a producir tu peluche muy pronto.`
               : declined
                 ? 'Tu pago no se completó. Tus productos siguen en el carrito y puedes intentar de nuevo cuando quieras.'
                 : 'Tu pedido fue registrado. Cuando Wompi confirme el pago te enviaremos un correo y comenzamos producción.'}
@@ -294,7 +296,7 @@ function OrderConfirmedContent() {
             </div>
             <div style={{ fontSize: 13, color: 'var(--gray-warm)', lineHeight: 1.4 }}>
               {confirmed
-                ? 'El abono del 50% fue acreditado.'
+                ? `El ${paidInFull ? 'pago completo' : 'abono'} fue acreditado.`
                 : declined
                   ? declineReason || 'Wompi reportó que el pago no se pudo procesar. Puedes intentar con otro método.'
                   : 'Wompi nos notificará cuando acrediten el pago. No necesitas esperar aquí.'}
