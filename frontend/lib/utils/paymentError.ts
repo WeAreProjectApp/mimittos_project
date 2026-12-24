@@ -9,7 +9,7 @@ const WHAT_TO_CHECK: Record<string, string | undefined> = {
 
 /** Says the same time as the server, which answers with `RESULT_UNKNOWN` to whoever tries again before that. */
 const UNKNOWN_RESULT =
-  'No sabemos si tu pago entró, y puede tardar hasta media hora en saberse. Mira en Nequi o en tu banco: si el cobro está, no pagues de nuevo ni hagas otro pedido.'
+  'No sabemos si tu pago entró, y puede tardar hasta media hora en saberse. No hagas otro pedido. Mira en Nequi o en tu banco: si el cobro está, no pagues de nuevo; si no está, intenta otra vez aquí.'
 
 type FailedPayment = {
   message?: string
