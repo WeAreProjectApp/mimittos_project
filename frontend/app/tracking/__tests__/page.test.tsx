@@ -62,6 +62,7 @@ describe('TrackingPage', () => {
   it.each([
     { payment: 'has not arrived', payment_status: 'pending', link: 'Pagar ahora' },
     { payment: 'was rejected', payment_status: 'declined', link: 'Intentar de nuevo' },
+    { payment: 'was voided', payment_status: 'voided', link: 'Intentar de nuevo' },
     { payment: 'failed', payment_status: 'error', link: 'Intentar de nuevo' },
   ])('leads to pay an open order whose payment $payment', async ({ payment_status, link }) => {
     // Fails if the customer reads that the order is not paid, and finds no way to pay it.

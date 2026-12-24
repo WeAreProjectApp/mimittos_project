@@ -94,7 +94,7 @@ describe('OrderConfirmedPage', () => {
     render(<Suspense fallback={null}><OrderConfirmedPage /></Suspense>)
 
     expect(await screen.findByRole('link', { name: 'Intentar de nuevo' })).toHaveAttribute('href', href)
-    expect(screen.getByText('Tu pago no se completó. Puedes intentar de nuevo con este mismo pedido.')).toBeInTheDocument()
+    expect(screen.getByText('Tu pago no se completó. Puedes intentar de nuevo con este mismo pedido. Si haces otro, éste se cancela solo.')).toBeInTheDocument()
   })
 
   it('offers to pay again when the rejection arrives with the page open', async () => {

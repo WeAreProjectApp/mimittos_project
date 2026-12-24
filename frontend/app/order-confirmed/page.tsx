@@ -291,7 +291,7 @@ function OrderConfirmedContent() {
               ? `Tu ${paidInFull ? 'pago' : 'abono'} fue procesado exitosamente. Comenzaremos a producir tu peluche muy pronto.`
               : declined
                 ? canPayAgain
-                  ? 'Tu pago no se completó. Puedes intentar de nuevo con este mismo pedido.'
+                  ? 'Tu pago no se completó. Puedes intentar de nuevo con este mismo pedido. Si haces otro, éste se cancela solo.'
                   : 'Tu pago no se completó. Tus productos siguen en el carrito y puedes intentar de nuevo cuando quieras.'
                 : 'Tu pedido fue registrado. Cuando Wompi confirme el pago te enviaremos un correo y comenzamos producción.'}
           </p>
