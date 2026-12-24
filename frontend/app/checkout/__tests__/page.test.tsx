@@ -2,7 +2,7 @@ import { afterEach, describe, it, expect, beforeEach } from '@jest/globals'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import CheckoutPage from '../page'
-import { useCartStore } from '../../../lib/stores/cartStore'
+import { calcDeposit, calcShipping, useCartStore } from '../../../lib/stores/cartStore'
 import { orderService } from '../../../lib/services/orderService'
 import { forgetOrderAccess, getOrderAccessToken } from '../../../lib/utils/orderAccess'
 import { useRouter } from 'next/navigation'
@@ -27,6 +27,8 @@ jest.mock('next/navigation', () => ({
 }))
 
 const mockUseCartStore = useCartStore as unknown as jest.Mock
+const mockCalcDeposit = calcDeposit as jest.Mock
+const mockCalcShipping = calcShipping as jest.Mock
 const mockOrderService = orderService as jest.Mocked<typeof orderService>
 const mockUseRouter = useRouter as unknown as jest.Mock
 const futureExpiry = () => new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
@@ -91,6 +93,19 @@ describe('CheckoutPage', () => {
     await waitFor(() => {
       expect(screen.getByText('Osito Coral')).toBeInTheDocument()
     })
+  })
+
+  it.each([
+    { shop: 'ships for free', shipping: 0, deposit: 'Hoy pagás solo el anticipo. El saldo ($64.000) se cancela al recibir.' },
+    { shop: 'charges the shipping', shipping: 12000, deposit: 'Hoy pagás solo el anticipo. El saldo + envío ($76.000) se cancela al recibir.' },
+  ])('says what is paid at delivery when the shop $shop', async ({ shipping, deposit }) => {
+    // Fails if the checkout names a shipping that nobody pays, or hides one that is charged.
+    mockCalcDeposit.mockReturnValueOnce(64000)
+    mockCalcShipping.mockReturnValueOnce(shipping)
+    setCartState({ items: [peluchItem], clearCart: jest.fn() })
+    render(<CheckoutPage />)
+
+    expect(await screen.findByText(/^Hoy pagás solo el anticipo/)).toHaveTextContent(deposit)
   })
 
   it('enables submit button after accepting terms', async () => {

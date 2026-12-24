@@ -11,10 +11,12 @@ jest.mock('@/lib/stores/cartStore', () => ({
   lineTotal: jest.fn((item: { unit_price: number; quantity: number }) => item.unit_price * item.quantity),
 }))
 
-import { useCartStore } from '@/lib/stores/cartStore'
+import { calcDeposit, calcShipping, useCartStore } from '@/lib/stores/cartStore'
 import CartPage from '../page'
 
 const mockUseCartStore = useCartStore as unknown as jest.Mock
+const mockCalcDeposit = calcDeposit as jest.Mock
+const mockCalcShipping = calcShipping as jest.Mock
 
 afterEach(() => {
   jest.requireActual('@/lib/stores/cartStore').useCartStore.getState().clearCart()
@@ -51,6 +53,23 @@ describe('CartPage', () => {
     render(<CartPage />)
     expect(screen.getByText('Osito Coral')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Continuar al checkout/i })).toBeInTheDocument()
+  })
+
+  it.each([
+    { shop: 'ships for free', shipping: 0, balance: 'Saldo al recibir$64.000' },
+    { shop: 'charges the shipping', shipping: 12000, balance: 'Saldo + envío al recibir$76.000' },
+  ])('says what is paid at delivery when the shop $shop', ({ shipping, balance }) => {
+    // Fails if the cart names a shipping that nobody pays, or hides one that is charged.
+    mockCalcDeposit.mockReturnValueOnce(64000)
+    mockCalcShipping.mockReturnValueOnce(shipping)
+    const cart = {
+      items: [{ ...mockCartItems[0], cart_line_id: 'cl_00000000-0000-4000-8000-000000000001', quantity: 1 }],
+      removeFromCart: jest.fn(), updateQuantity: jest.fn(),
+    }
+    mockUseCartStore.mockImplementation((selector: (state: typeof cart) => unknown) => selector(cart))
+    render(<CartPage />)
+
+    expect(screen.getByText(/^Saldo/).parentElement).toHaveTextContent(balance)
   })
 })
 

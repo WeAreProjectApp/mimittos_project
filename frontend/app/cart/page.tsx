@@ -173,7 +173,7 @@ export default function CartPage() {
                   <b style={{ fontFamily: "'Quicksand', sans-serif", fontWeight: 700, fontSize: 16, color: 'var(--terracotta)' }}>{fmt(deposit)}</b>
                 </div>
                 <div style={sumRowStyle}>
-                  <span style={{ fontSize: 12, paddingLeft: 30 }}>Saldo + envío al recibir</span>
+                  <span style={{ fontSize: 12, paddingLeft: 30 }}>{shipping > 0 ? 'Saldo + envío al recibir' : 'Saldo al recibir'}</span>
                   <b style={{ fontFamily: "'Quicksand', sans-serif", fontWeight: 700, fontSize: 14, color: 'var(--gray-warm)' }}>{fmt(balanceAtDelivery)}</b>
                 </div>
               </div>

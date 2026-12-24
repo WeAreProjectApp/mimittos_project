@@ -227,7 +227,7 @@ export default function CheckoutPage() {
                       <b style={{ fontFamily: "'Quicksand', sans-serif", color: 'var(--terracotta)', fontSize: 17 }}>{fmt(deposit)}</b>
                     </div>
                     <div style={{ fontSize: 12.5, color: 'var(--gray-warm)', marginTop: 4 }}>
-                      Hoy pagás solo el anticipo. El saldo + envío ({fmt(subtotal - deposit + shipping)}) se cancela al recibir.
+                      Hoy pagás solo el anticipo. El saldo {shipping > 0 && '+ envío '}({fmt(subtotal - deposit + shipping)}) se cancela al recibir.
                     </div>
                   </div>
                 </label>
