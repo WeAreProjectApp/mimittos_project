@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from '@jest/globals'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Suspense } from 'react'
 
@@ -112,6 +112,45 @@ describe('PaymentPage', () => {
     expect(screen.getByRole('option', { name: 'CC' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'CE' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'NIT' })).not.toBeInTheDocument()
+  })
+
+  it.each([
+    { failure: 'an empty list', answer: () => Promise.resolve([]) },
+    { failure: 'a lost connection', answer: () => Promise.reject(new Error('Network Error')) },
+  ])('loads the PSE banks on a second try after $failure', async ({ answer }) => {
+    // Fails if someone who wants to pay with PSE is left with an empty bank list and no way to ask for it again.
+    mockGetPseBanks.mockImplementationOnce(answer).mockResolvedValueOnce([
+      { financial_institution_code: '1007', financial_institution_name: 'Bancolombia' },
+    ])
+    const user = userEvent.setup()
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    await user.click(await screen.findByRole('button', { name: /PSE/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos cargar los bancos.')
+
+    await user.click(screen.getByRole('button', { name: 'Intentar de nuevo' }))
+
+    expect(await screen.findByRole('option', { name: 'Bancolombia' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('keeps the PSE banks when a slower, empty answer arrives after them', async () => {
+    // Fails if the banks someone is choosing from disappear because an older request came back empty.
+    let answerSlowRequest: (list: unknown[]) => void = () => {}
+    mockGetPseBanks
+      .mockImplementationOnce(() => new Promise((resolve) => { answerSlowRequest = resolve }))
+      .mockResolvedValueOnce([{ financial_institution_code: '1007', financial_institution_name: 'Bancolombia' }])
+    const user = userEvent.setup()
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    await user.click(await screen.findByRole('button', { name: /PSE/i }))
+    await user.click(screen.getByRole('button', { name: /Nequi/i }))
+    await user.click(screen.getByRole('button', { name: /PSE/i }))
+    await screen.findByRole('option', { name: 'Bancolombia' })
+    await act(async () => { answerSlowRequest([]) })
+
+    expect(screen.getByRole('option', { name: 'Bancolombia' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('shows recovery without loading Wompi when order access is rejected', async () => {

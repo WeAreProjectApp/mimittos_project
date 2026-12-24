@@ -3,7 +3,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useCallback, useEffect, useState } from 'react'
 
 import { paymentService, type AcceptanceTokens, type PaymentInfo, type PseBank } from '@/lib/services/paymentService'
 import OrderAccessRecovery from '@/components/orders/OrderAccessRecovery'
@@ -124,6 +124,7 @@ function PaymentContent() {
 
   // PSE / Bancolombia shared
   const [banks, setBanks] = useState<PseBank[]>([])
+  const [banksFailed, setBanksFailed] = useState(false)
   const [bankCode, setBankCode] = useState('')
   const [userType, setUserType] = useState(0)
   const [idType, setIdType] = useState('CC')
@@ -167,13 +168,20 @@ function PaymentContent() {
     return () => { cancelled = true }
   }, [orderNumber, router, accessAttempt])
 
+  const loadBanks = useCallback(() => {
+    setBanksFailed(false)
+    paymentService.getPseBanks()
+      .then((list) => {
+        // The server answers with an empty list when Wompi does not send the banks.
+        if (list.length === 0) setBanksFailed(true)
+        else setBanks(list)
+      })
+      .catch(() => setBanksFailed(true))
+  }, [])
+
   useEffect(() => {
-    if (selected === 'PSE') {
-      if (banks.length === 0) {
-        paymentService.getPseBanks().then(setBanks).catch(() => {})
-      }
-    }
-  }, [selected, banks.length])
+    if (selected === 'PSE' && banks.length === 0) loadBanks()
+  }, [selected, banks.length, loadBanks])
 
   const deposit = info?.amount_paid_now ?? info?.deposit_amount ?? amountParam
 
@@ -425,13 +433,21 @@ function PaymentContent() {
             <div style={field}>
               <label style={lbl}>Banco</label>
               <select value={bankCode} onChange={(e) => setBankCode(e.target.value)} style={inp}>
-                <option value="">— Selecciona tu banco —</option>
+                <option value="">{banks.length > 0 || banksFailed ? '— Selecciona tu banco —' : 'Cargando bancos...'}</option>
                 {banks.map((b) => (
                   <option key={b.financial_institution_code} value={b.financial_institution_code}>
                     {b.financial_institution_name}
                   </option>
                 ))}
               </select>
+              {banksFailed && banks.length === 0 && (
+                <p role="alert" style={{ fontSize: 13, color: '#c23b3b', margin: 0 }}>
+                  No pudimos cargar los bancos.{' '}
+                  <button type="button" onClick={loadBanks} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--coral)', fontFamily: 'inherit', fontSize: 'inherit', fontWeight: 700, cursor: 'pointer' }}>
+                    Intentar de nuevo
+                  </button>
+                </p>
+              )}
             </div>
 
             <div style={field}>

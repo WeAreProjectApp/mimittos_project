@@ -264,6 +264,32 @@ test.describe('Payment method submissions', () => {
     },
   );
 
+  // Bug caught: someone who wants to pay with PSE finds an empty bank list and no way to ask for it again.
+  test(
+    'should load the PSE banks after trying again',
+    { tag: [...PAYMENT_PSE_SUBMIT, '@outcome:failure'] },
+    async ({ page }) => {
+      await mockBaselinePaymentRoutes(page);
+      let banks: typeof pseBanks = [];
+      await page.route('**/api/payment/pse-banks/', (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(banks) }),
+      );
+
+      await page.goto(`/payment?order=${ORDER_NUMBER}&deposit=64000`);
+      await waitForPageLoad(page);
+
+      await page.getByRole('button', { name: /^PSE/ }).click();
+      await expect(page.getByText('No pudimos cargar los bancos.')).toBeVisible();
+
+      // Wompi is back.
+      banks = pseBanks;
+      await page.getByRole('button', { name: 'Intentar de nuevo' }).click();
+      await page.getByRole('combobox').first().selectOption('1007');
+
+      await expect(page.getByRole('combobox').first()).toHaveValue('1007');
+    },
+  );
+
   test(
     'should restrict PSE document type to NIT for a legal entity',
     { tag: [...PAYMENT_PSE_LEGAL_ENTITY] },
