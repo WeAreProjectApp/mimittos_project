@@ -229,7 +229,7 @@ class WompiService:
     def refresh_attempts(payment: WompiTransaction, *, cancel_failed: bool = False) -> bool:
         """Ask Wompi about every charge of the order that can still change, and save what it says.
 
-        Returns False if Wompi did not answer about any of them: until it does, no other can start and nothing is
+        Returns False if there is one that Wompi did not answer about: until it does, no other can start and nothing is
         cancelled. What it did answer is saved all the same, so an approval never waits for another charge.
         """
         answers, answered, waited = [], True, 0.0

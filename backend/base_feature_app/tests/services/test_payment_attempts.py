@@ -234,6 +234,18 @@ def test_a_decline_does_not_cancel_while_another_try_has_no_answer(payment, womp
     assert outcome(payment)[0] == ('charge-2', 'declined', Order.Status.PENDING_PAYMENT)
 
 
+def test_an_order_from_before_is_not_cancelled_by_its_number_while_its_reference_has_no_answer(payment, wompi):
+    """Catches: an old order cancelled by the decline of its number while the reference its tries shared is unknown."""
+    payment.wompi_id = 'charge-1'
+    payment.save(update_fields=['wompi_id'])
+    wompi.add('charge-1', _REFERENCE, 'DECLINED')
+    wompi.silent_about = (_REFERENCE,)
+
+    assert not WompiService.refresh_attempts(payment, cancel_failed=True)
+
+    assert outcome(payment)[0] == ('charge-1', 'declined', Order.Status.PENDING_PAYMENT)
+
+
 def test_a_wompi_that_hangs_is_not_asked_about_every_try(payment, wompi):
     """Catches: a request cut by the server while each open try of the order waits ten seconds for Wompi."""
     for suffix in ('', '-2', '-3'):
