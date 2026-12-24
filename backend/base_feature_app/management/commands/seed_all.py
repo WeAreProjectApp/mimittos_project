@@ -25,8 +25,9 @@ Notes:
 """
 
 from django.core.management import call_command
-from django.core.management.base import BaseCommand
 from django.db import transaction
+
+from base_feature_app.management.commands._guards import FakeDataCommand
 
 
 PROMO_BANNER = {
@@ -39,7 +40,7 @@ PROMO_BANNER = {
 HERO_IMAGE_PLACEHOLDER = 'https://images.unsplash.com/photo-1558603668-6570496b66f8?w=1400&q=80'
 
 
-class Command(BaseCommand):
+class Command(FakeDataCommand):
     help = 'Seed the full dev/demo dataset with a single command'
 
     def add_arguments(self, parser):
@@ -69,6 +70,8 @@ class Command(BaseCommand):
 
         total_steps = 5
         step = 0
+        # Each step refuses on its own, so the permission travels with every call.
+        permission = {'allow_production': options['allow_production']}
 
         # ── 1. Featured categories + peluches with real images ───────────────
         step += 1
@@ -78,7 +81,7 @@ class Command(BaseCommand):
             self.stdout.write(self.style.MIGRATE_HEADING(f'▶  Step {step}/{total_steps} — seed_featured'))
             self.stdout.write('   (downloads category images + featured peluche images from Unsplash)\n')
             try:
-                call_command('seed_featured')
+                call_command('seed_featured', **permission)
             except Exception as e:
                 self.stdout.write(self.style.WARNING(
                     f'   ⚠ seed_featured failed: {e}\n'
@@ -91,7 +94,7 @@ class Command(BaseCommand):
         demo_kwargs = {}
         if options['reset']:
             demo_kwargs['reset'] = True
-        call_command('seed_demo', **demo_kwargs)
+        call_command('seed_demo', **permission, **demo_kwargs)
 
         # ── 3. Analytics ─────────────────────────────────────────────────────
         step += 1
@@ -99,7 +102,7 @@ class Command(BaseCommand):
             self.stdout.write(f'⏭  Step {step}/{total_steps} — seed_analytics (skipped)')
         else:
             self.stdout.write(self.style.MIGRATE_HEADING(f'\n▶  Step {step}/{total_steps} — seed_analytics'))
-            call_command('seed_analytics')
+            call_command('seed_analytics', **permission)
 
         # ── 4. Color images ──────────────────────────────────────────────────
         step += 1
@@ -107,7 +110,7 @@ class Command(BaseCommand):
             self.stdout.write(f'⏭  Step {step}/{total_steps} — seed_color_images (skipped)')
         else:
             self.stdout.write(self.style.MIGRATE_HEADING(f'\n▶  Step {step}/{total_steps} — seed_color_images'))
-            call_command('seed_color_images')
+            call_command('seed_color_images', **permission)
 
         # ── 5. SiteContent (promo banner + hero image) ───────────────────────
         step += 1
