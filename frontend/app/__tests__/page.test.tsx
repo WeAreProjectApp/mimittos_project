@@ -64,6 +64,16 @@ describe('HomePage', () => {
     expect(screen.getByText(/puedo personalizar/i)).toBeInTheDocument()
   })
 
+  it('answers what the shipping costs with the rule that the shop charges', () => {
+    // Fails if the answer promises again a price by city, or a payment to the carrier, that the cart does not follow.
+    render(<HomePage />)
+    fireEvent.click(screen.getByText(/Cuánto vale el envío/i))
+    expect(screen.getByText(/El envío tiene un valor fijo/)).toHaveTextContent(
+      'El envío tiene un valor fijo por cada peluche, según su talla, igual para toda Colombia, y lo ves en el carrito antes de pagar. ' +
+        'Si pagas todo tu pedido, el envío va incluido en ese pago; si eliges el abono, lo pagas junto con el saldo al recibirlo.',
+    )
+  })
+
   it('hides first FAQ answer after clicking its container', () => {
     // quality: allow-negation-only (the answer is present before the click and its removal is the accordion contract)
     render(<HomePage />)

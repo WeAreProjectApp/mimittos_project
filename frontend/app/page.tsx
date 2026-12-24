@@ -21,7 +21,7 @@ const FAQS = [
   },
   {
     q: '💰 ¿Cuánto vale el envío?',
-    a: 'El valor del envío depende del tamaño de tu peluche, el peso y la ciudad de destino. El pago se realiza al momento de recibir tu pedido, según el valor que indique la transportadora.\nAsí tu abrazo llega directo hasta tu puerta 🚪🧸',
+    a: 'El envío tiene un valor fijo por cada peluche, según su talla, igual para toda Colombia, y lo ves en el carrito antes de pagar. Si pagas todo tu pedido, el envío va incluido en ese pago; si eliges el abono, lo pagas junto con el saldo al recibirlo.\nAsí tu abrazo llega directo hasta tu puerta 🚪🧸',
   },
   {
     q: '✨ ¿Lo puedo personalizar?',
