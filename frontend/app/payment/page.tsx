@@ -7,6 +7,7 @@ import { Suspense, useEffect, useState } from 'react'
 
 import { paymentService, type AcceptanceTokens, type PaymentInfo, type PseBank } from '@/lib/services/paymentService'
 import OrderAccessRecovery from '@/components/orders/OrderAccessRecovery'
+import { paymentErrorMessage } from '@/lib/utils/paymentError'
 import { forgetOrderAccess, isOrderAccessRequired } from '@/lib/utils/orderAccess'
 
 type Method = 'CARD' | 'NEQUI' | 'PSE' | 'BANCOLOMBIA_TRANSFER'
@@ -252,12 +253,7 @@ function PaymentContent() {
         setAccessRequired(true)
         return
       }
-      const msg =
-        err?.response?.data?.wompi_detail ||
-        err?.response?.data?.detail ||
-        err?.message ||
-        'Error procesando el pago. Por favor intenta de nuevo.'
-      setError(msg)
+      setError(paymentErrorMessage(err, selected))
     } finally {
       setLoading(false)
     }
