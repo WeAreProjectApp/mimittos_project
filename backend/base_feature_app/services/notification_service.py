@@ -20,10 +20,16 @@ PAYMENT_REVIEW_SITUATIONS = {
 }
 
 
-def _can_send_automated_email(order: Order) -> bool:
+def automated_email_wait(order: Order) -> timedelta:
+    """Time left until the order can receive another automated email; zero when it already can."""
     if order.last_automated_email_at is None:
-        return True
-    return timezone.now() - order.last_automated_email_at > timedelta(hours=COOLDOWN_HOURS)
+        return timedelta(0)
+    allowed_at = order.last_automated_email_at + timedelta(hours=COOLDOWN_HOURS)
+    return max(allowed_at - timezone.now(), timedelta(0))
+
+
+def _can_send_automated_email(order: Order) -> bool:
+    return not automated_email_wait(order)
 
 
 def _mark_email_sent(order: Order) -> None:
