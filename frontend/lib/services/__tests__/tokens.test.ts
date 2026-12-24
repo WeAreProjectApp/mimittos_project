@@ -43,11 +43,12 @@ describe('tokens service', () => {
     expect(getRefreshToken()).toBeNull();
   });
 
+  // Fails if localhost, that has no https, asks for a secure cookie: some browsers drop it, and nobody could sign in there.
   it('sets and clears tokens', () => {
     setTokens({ access: 'token-a', refresh: 'token-r' });
 
-    expect(mockCookies.set).toHaveBeenCalledWith('access_token', 'token-a', { sameSite: 'lax' });
-    expect(mockCookies.set).toHaveBeenCalledWith('refresh_token', 'token-r', { sameSite: 'lax' });
+    expect(mockCookies.set).toHaveBeenCalledWith('access_token', 'token-a', { sameSite: 'lax', secure: false });
+    expect(mockCookies.set).toHaveBeenCalledWith('refresh_token', 'token-r', { sameSite: 'lax', secure: false });
 
     clearTokens();
 
