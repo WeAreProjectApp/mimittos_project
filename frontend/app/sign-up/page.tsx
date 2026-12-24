@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
-import { FormEvent, Suspense, useEffect, useRef, useState } from 'react'
+import { FormEvent, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import ReCAPTCHA from 'react-google-recaptcha'
 
 import { useAuthStore } from '@/lib/stores/authStore'
@@ -51,11 +51,15 @@ function SignUpContent() {
   const pwColor = pwStrength < 2 ? '#E53935' : pwStrength < 3 ? '#FB8C00' : pwStrength < 4 ? '#43A047' : '#2E7D32'
   const meterColors = ['rgba(27,42,74,.1)', 'rgba(27,42,74,.1)', 'rgba(27,42,74,.1)', 'rgba(27,42,74,.1)'].map((_, i) => i < pwStrength ? (pwStrength < 2 ? '#E53935' : pwStrength < 3 ? '#FB8C00' : pwStrength < 4 ? '#FDD835' : '#43A047') : 'rgba(27,42,74,.1)')
 
-  useEffect(() => {
+  const loadSiteKey = useCallback(() => {
     api.get('google-captcha/site-key/')
       .then((res) => setSiteKey(res.data.site_key || ''))
       .catch(() => {})
   }, [])
+
+  useEffect(() => {
+    loadSiteKey()
+  }, [loadSiteKey])
 
   useEffect(() => {
     if (resendCooldown <= 0) return
@@ -84,7 +88,7 @@ function SignUpContent() {
       return
     }
     if (siteKey && !captchaToken) {
-      setError('Por favor completa el captcha')
+      setError('Por favor completa el captcha. Si no lo ves, recarga la página o desactiva el bloqueador de anuncios.')
       setLoading(false)
       return
     }
@@ -101,7 +105,14 @@ function SignUpContent() {
       setStep('verify')
       setResendCooldown(60)
     } catch (err: any) {
-      setError(err.response?.data?.error || 'Error al crear la cuenta')
+      const data = err.response?.data
+      if (data?.captcha_token) {
+        // The server stopped at the captcha, so it never looked at the form.
+        setError('No pudimos comprobar el captcha. Complétalo e intenta de nuevo. Si no aparece, recarga la página.')
+        if (!siteKey) loadSiteKey()
+      } else {
+        setError(data?.error || 'Error al crear la cuenta')
+      }
       recaptchaRef.current?.reset()
       setCaptchaToken(null)
     } finally {
