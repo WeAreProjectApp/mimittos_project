@@ -222,6 +222,8 @@ export default function PeluchDetailPage() {
   }
 
   async function handleHuellaImageUpload(file: File) {
+    // The browser says nothing when the field already holds the file chosen. Emptied, the one that failed can be chosen again.
+    if (huellaInputRef.current) huellaInputRef.current.value = ''
     setHuellaUploading(true)
     setHuellaError('')
     try {
@@ -238,6 +240,7 @@ export default function PeluchDetailPage() {
   }
 
   async function handleAudioUpload(file: File) {
+    if (audioInputRef.current) audioInputRef.current.value = ''
     const MAX_AUDIO_MB = 10
     if (file.size > MAX_AUDIO_MB * 1024 * 1024) {
       setAudioError(`El archivo es demasiado grande. Máximo ${MAX_AUDIO_MB}MB.`)

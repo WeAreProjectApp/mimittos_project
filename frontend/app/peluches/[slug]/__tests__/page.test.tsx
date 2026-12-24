@@ -208,6 +208,41 @@ describe('PeluchDetailPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Formato de audio no soportado.')
   })
 
+  it('uploads the same audio when it is chosen again after a failure', async () => {
+    // Fails if the field keeps the audio that could not be uploaded: the browser says nothing when it is chosen again.
+    const audio = new File(['x'], 'mi-audio.mp3', { type: 'audio/mpeg' })
+    mockPeluchService.getPeluchBySlug.mockResolvedValue({ ...mockPeluchDetail, has_audio: true })
+    mockMediaService.uploadAudio
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ media_id: 7, media_token: 'audio-capability-7', file_url: 'http://example.com/audio/7.mp3', duration_sec: 12.3, file_size_kb: 80 })
+    render(<PeluchDetailPage />)
+    const field = await screen.findByTestId('audio-upload-input')
+    await userEvent.upload(field, audio)
+    await screen.findByText('No se pudo subir el audio. Intenta de nuevo.')
+
+    await userEvent.upload(field, audio)
+
+    expect(await screen.findByTestId('audio-uploaded')).toHaveTextContent('mi-audio.mp3')
+  })
+
+  it('uploads the same photo when it is chosen again after a failure', async () => {
+    // Fails if the field keeps the photo that could not be uploaded: the browser says nothing when it is chosen again.
+    const photo = new File(['x'], 'huella.png', { type: 'image/png' })
+    mockPeluchService.getPeluchBySlug.mockResolvedValue(mockPeluchDetail)
+    mockMediaService.uploadImage
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ media_id: 8, media_token: 'photo-capability-8', file_url: 'http://example.com/photo/8.jpg', duration_sec: null, file_size_kb: 90 })
+    const { container } = render(<PeluchDetailPage />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Imagen' }))
+    const field = container.querySelector<HTMLInputElement>('input[type="file"]')!
+    await userEvent.upload(field, photo)
+    await screen.findByText('No se pudo subir la imagen. Intenta de nuevo.')
+
+    await userEvent.upload(field, photo)
+
+    expect(await screen.findByRole('button', { name: '✓ Imagen subida — cambiar' })).toBeInTheDocument()
+  })
+
   it('shows the confirmation and an audio player after a successful upload', async () => {
     mockPeluchService.getPeluchBySlug.mockResolvedValue({ ...mockPeluchDetail, has_audio: true })
     mockMediaService.uploadAudio.mockResolvedValue({ media_id: 7, media_token: 'audio-capability-7', file_url: 'http://example.com/audio/7.mp3', duration_sec: 12.3, file_size_kb: 80 })
