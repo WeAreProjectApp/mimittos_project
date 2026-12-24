@@ -216,3 +216,21 @@ def test_export_orders_response_neutralizes_customer_formula(admin_client, sampl
     assert rows[1][2] == "'=1+1"
     sample_order.refresh_from_db()
     assert sample_order.customer_name == '=1+1'
+
+
+# ---------------------------------------------------------------------------
+# The last day of the calendar, in the three
+# ---------------------------------------------------------------------------
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('address', [
+    '/api/analytics/kpis/?date=9999-12-31',
+    '/api/analytics/dashboard/?date_to=9999-12-31',
+    '/api/analytics/export/orders/?date_to=9999-12-31',
+])
+def test_a_day_without_a_next_one_is_refused(admin_client, address):
+    """Fails if the last day of the calendar breaks the panel: it would end when a day that does not exist starts."""
+    response = admin_client.get(address)
+
+    assert response.status_code == 400
+    assert response.json()['detail'].startswith('Formato de fecha inválido.')
