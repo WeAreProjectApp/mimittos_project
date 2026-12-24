@@ -9,12 +9,10 @@ describe('TermsPage', () => {
   })
 
   it('states the shipping cost that the shop charges', () => {
-    // Fails if the terms promise a price by city, or a free shipping, that the cart does not give.
+    // Fails if the terms promise a price by city, or hide where the cost of a shipping would show.
     render(<TermsPage />)
-    expect(
-      screen.getByText(/El costo de envío es un valor fijo por cada peluche, según su talla, igual para todas las ciudades/),
-    ).toHaveTextContent(
-      'Si pagas el total de tu pedido, el envío va incluido en ese pago; si eliges el abono, se paga junto con el saldo al recibirlo.',
+    expect(screen.getByText(/envíos a todo el territorio colombiano, sin costo/)).toHaveTextContent(
+      'Si algún peluche llega a tener un costo de envío, lo verás en el carrito antes de pagar: se paga junto con el saldo al recibirlo, o en ese mismo momento si pagas todo tu pedido.',
     )
   })
 
