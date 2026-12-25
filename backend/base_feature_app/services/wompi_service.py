@@ -99,7 +99,20 @@ class WompiService:
         new_status = raw_status if raw_status in WompiTransaction.Status.values else WompiTransaction.Status.PENDING
         provider_id = data.get('id') or tx.wompi_id
         previous_status = tx.status
-        is_earlier, was_approved = WompiService._record_attempt(tx, reference, data)
+        is_earlier, was_approved, was_voided = WompiService._record_attempt(tx, reference, data)
+
+        # A voided charge stays voided: an approval of it that arrives later is from before.
+        if was_voided and new_status == WompiTransaction.Status.APPROVED:
+            return tx
+        # The charge that paid the order was voided. Neither the order nor the payment changes here: a
+        # person does it. Wompi repeats its events, so the shop is told only the first time.
+        if (
+            new_status == WompiTransaction.Status.VOIDED and tx.status == WompiTransaction.Status.APPROVED
+            and data.get('id') == tx.wompi_id
+        ):
+            if not was_voided:
+                WompiService._flag_voided_payment(order, tx, reference, provider_id)
+            return tx
 
         # Pending/failure updates from an earlier attempt must not replace the
         # current one. An approval pays the order, whichever attempt it is for.
@@ -141,27 +154,52 @@ class WompiService:
         return tx
 
     @staticmethod
-    def _record_attempt(tx: WompiTransaction, reference: str, data: dict) -> tuple[bool, bool]:
-        """Save in its own row what Wompi says of a charge. Tell if a later one took its place, and if it was already approved.
+    def _record_attempt(tx: WompiTransaction, reference: str, data: dict) -> tuple[bool, bool, bool]:
+        """Save in its own row what Wompi says of a charge.
 
+        Tell if a later one took its place, if it was already approved, and if this charge was already voided.
         The order is locked, so no attempt can start meanwhile.
         """
         attempts = list(tx.attempts.select_for_update().order_by('pk'))
         attempt = next((item for item in attempts if item.reference == reference), None)
+        final_status = (data.get('status') or '').lower()
+        voided = final_status == WompiTransaction.Status.VOIDED
         if attempt is None:
             # From before each attempt had its own reference: only the last id was kept.
             is_earlier = bool(tx.wompi_id) and (data.get('id') or tx.wompi_id) != tx.wompi_id
-            return is_earlier, False
+            if voided and tx.status == WompiTransaction.Status.APPROVED and data.get('id') == tx.wompi_id:
+                # The row that keeps the void, so that a repeated event is not taken for news.
+                tx.attempts.create(reference=reference, wompi_id=tx.wompi_id, status=WompiTransaction.Status.VOIDED)
+            return is_earlier, False, False
         was_approved = attempt.status == WompiTransaction.Status.APPROVED
-        final_status = (data.get('status') or '').lower()
-        if final_status in ENDED and not was_approved:
+        same_charge = data.get('id') in (attempt.wompi_id, tx.wompi_id)
+        was_voided = attempt.status == WompiTransaction.Status.VOIDED
+        if was_voided:
+            pass  # The last word on a charge: nothing changes it.
+        elif final_status in ENDED and not was_approved:
             attempt.status = final_status
+        elif voided and same_charge:
+            attempt.status = WompiTransaction.Status.VOIDED
         elif data.get('id') and not attempt.wompi_id:
             # Wompi has it, so it can still go through, even if it had been given up for lost.
             attempt.status = WompiTransaction.Status.PENDING
         attempt.wompi_id = attempt.wompi_id or data.get('id') or ''
         attempt.save(update_fields=['status', 'wompi_id', 'updated_at'])
-        return attempt.pk != attempts[-1].pk, was_approved
+        return attempt.pk != attempts[-1].pk, was_approved, was_voided and same_charge
+
+    @staticmethod
+    def _flag_voided_payment(order: Order, tx: WompiTransaction, reference: str, provider_id: str) -> None:
+        """Record that the charge that paid the order was voided, and alert staff once the decision commits."""
+        from base_feature_app.services.notification_service import NotificationService
+
+        logger.error(
+            'Wompi voided the charge that paid an order (reference=%s provider_id=%s order_status=%s)',
+            reference, provider_id, order.status,
+        )
+        transaction.on_commit(
+            lambda: NotificationService.notify_payment_review(order, reference, provider_id, 'payment_voided'),
+            robust=True,
+        )
 
     @staticmethod
     def _flag_approval_for_review(order: Order, tx: WompiTransaction, reference: str, provider_id: str, reason: str) -> None:
