@@ -269,7 +269,7 @@ def test_export_orders_csv_columns_add_up_to_the_orders(column, amount_of_the_or
 
 @pytest.mark.django_db
 def test_export_orders_csv_repeats_the_order_in_each_of_its_rows():
-    """Control: only the amounts are left blank. Every row still says which order, customer and guide it is of."""
+    """Control: only the amounts are left blank. Every row still says whose order it is, and how much of its peluch."""
     order = _order_of_two_peluches()
     Order.objects.filter(pk=order.pk).update(
         created_at=datetime(2026, 4, 15, 14, 0, tzinfo=datetime_timezone.utc),
@@ -279,9 +279,9 @@ def test_export_orders_csv_repeats_the_order_in_each_of_its_rows():
 
     rows = _csv_rows(AnalyticsService.export_orders_csv(date(2026, 4, 1), date(2026, 4, 30)))[1:]
 
-    assert [row[:7] + row[10:12] for row in rows] == [[
+    assert [row[:7] + row[10:12] + row[15:] for row in rows] == [[
         'EXPORT-0000', '2026-04-15 09:00', 'Export customer 0', 'export-0@example.com', 'Bogota', 'Cundinamarca',
-        'Pago confirmado', 'GUIDE-1', 'Carrier',
+        'Pago confirmado', 'GUIDE-1', 'Carrier', '1', '5000',
     ]] * 2
 
 
