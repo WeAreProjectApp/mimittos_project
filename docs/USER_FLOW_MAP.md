@@ -1325,7 +1325,7 @@ Staff clicks the ⭐ button on a peluch row. `peluchAdminService.update` flips t
 | **Frontend route** | `/backoffice/peluches` |
 | **API endpoints** | `DELETE /api/peluches/<slug>/` |
 
-Staff clicks **Eliminar** on a peluch row. An inline "Sí / Cancelar" confirmation appears; clicking **Sí** calls `peluchAdminService.delete(slug)` and the row disappears from the table.
+Staff clicks **Eliminar** on a peluch row. An inline "Sí / Cancelar" confirmation appears; clicking **Sí** calls `peluchAdminService.delete(slug)` and the row disappears from the table. A peluch that already has orders is kept: the server answers `409` with the reason, the page shows it, and the row stays.
 
 ### backoffice-peluch-bulk-category
 

@@ -43,8 +43,11 @@ export default function PeluchesAdminPage() {
       await peluchAdminService.delete(slug)
       setPeluches((prev) => prev.filter((p) => p.slug !== slug))
       setSelected((prev) => { const n = new Set(prev); n.delete(slug); return n })
-    } catch {
-      alert('No se pudo eliminar el peluche.')
+    } catch (err: unknown) {
+      const response = (err as { response?: { status?: number; data?: { detail?: string } } })?.response
+      // 409 is a peluche with orders, and its reason is written for the store. The other details are not.
+      const reason = response?.status === 409 ? response.data?.detail : undefined
+      alert(reason || 'No se pudo eliminar el peluche.')
     }
     setDeleteConfirm(null)
   }
