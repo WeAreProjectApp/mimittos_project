@@ -230,6 +230,61 @@ def test_export_orders_csv_amounts_add_up(amounts, exported_amounts):
     assert rows[1][7:10] == exported_amounts
 
 
+def _order_of_two_peluches() -> Order:
+    order = _order(0)
+    for index in range(2):
+        peluch, size, color = _catalog(index)
+        OrderItem.objects.create(
+            order=order, peluch=peluch, size=size, color=color, quantity=1, unit_price=5000,
+        )
+    return order
+
+
+@pytest.mark.django_db
+def test_export_orders_csv_has_the_amounts_only_in_the_first_row_of_an_order():
+    """Fails if the second peluch of an order brings its amounts again, or a 0 that looks like one."""
+    _order_of_two_peluches()
+
+    rows = _csv_rows(AnalyticsService.export_orders_csv(date(2000, 1, 1), date(2100, 1, 1)))
+
+    assert [row[7:10] for row in rows] == [
+        ['Total', 'Pagado en línea', 'Saldo'],
+        ['10000', '5000', '5000'],
+        ['', '', ''],
+    ]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('column', 'amount_of_the_orders'), [
+    pytest.param(7, 20000, id='total'),
+    pytest.param(8, 10000, id='paid-online'),
+    pytest.param(9, 10000, id='balance'),
+])
+def test_export_orders_csv_columns_add_up_to_the_orders(column, amount_of_the_orders):
+    """Fails if adding up a column of the file counts an order twice, or leaves one out."""
+    rows, _ = _ranged_export_rows()  # One order of two rows, and one of a single row.
+
+    assert sum(int(row[column] or 0) for row in rows) == amount_of_the_orders
+
+
+@pytest.mark.django_db
+def test_export_orders_csv_repeats_the_order_in_each_of_its_rows():
+    """Control: only the amounts are left blank. Every row still says which order, customer and guide it is of."""
+    order = _order_of_two_peluches()
+    Order.objects.filter(pk=order.pk).update(
+        created_at=datetime(2026, 4, 15, 14, 0, tzinfo=datetime_timezone.utc),
+        tracking_number='GUIDE-1',
+        shipping_carrier='Carrier',
+    )
+
+    rows = _csv_rows(AnalyticsService.export_orders_csv(date(2026, 4, 1), date(2026, 4, 30)))[1:]
+
+    assert [row[:7] + row[10:12] for row in rows] == [[
+        'EXPORT-0000', '2026-04-15 09:00', 'Export customer 0', 'export-0@example.com', 'Bogota', 'Cundinamarca',
+        'Pago confirmado', 'GUIDE-1', 'Carrier',
+    ]] * 2
+
+
 @pytest.mark.django_db
 @pytest.mark.parametrize(('status', 'payment_status', 'paid'), [
     pytest.param(Order.Status.PENDING_PAYMENT, 'pending', '0', id='waiting-for-its-payment'),
