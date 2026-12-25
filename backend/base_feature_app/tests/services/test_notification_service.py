@@ -367,6 +367,22 @@ def test_payment_review_says_what_happened_and_what_to_do(mock_mail, base_order,
 
 @pytest.mark.django_db
 @patch('base_feature_app.services.notification_service.send_mail')
+@override_settings(ADMIN_EMAIL='admin@peluchelandia.com')
+def test_payment_review_of_a_voided_payment_does_not_say_it_was_approved(mock_mail, base_order):
+    """Catches: staff told of an approval when what happened is that the payment was voided."""
+    NotificationService.notify_payment_review(base_order, 'MMT-REF-1', 'paid-id', 'payment_voided')
+
+    body, html = mock_mail.call_args.args[1], mock_mail.call_args.kwargs['html_message']
+    assert body.startswith(
+        'Wompi anuló el pago del pedido MMT-20260420-N001 (transacción paid-id, referencia MMT-REF-1).'
+    )
+    assert body.endswith('Revísalo en el panel y cambia su estado si corresponde.')
+    assert 'aprobó' not in body + html
+    assert 'Cobro aprobado' not in html
+
+
+@pytest.mark.django_db
+@patch('base_feature_app.services.notification_service.send_mail')
 @override_settings(ADMIN_EMAIL='')
 def test_notify_payment_review_skips_without_admin_email(mock_mail, base_order):
     result = NotificationService.notify_payment_review(base_order, 'MMT-REF-1', 'second-id', 'duplicate_approval')
