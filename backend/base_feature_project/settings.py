@@ -330,7 +330,9 @@ LOGGING = {
 # ---------------------------------------------------------------------------
 DBBACKUP_COMPRESS = True
 DBBACKUP_FILENAME_TEMPLATE = '{datetime}.sql'
-DBBACKUP_MEDIA_FILENAME_TEMPLATE = '{datetime}.tar'
+# {extension} is tar, or tar.gz for the weekly compressed copy. The cleanup and the restore
+# tell both kinds apart only by that .gz, so each one keeps its own copies.
+DBBACKUP_MEDIA_FILENAME_TEMPLATE = '{datetime}.{extension}'
 DBBACKUP_CLEANUP_KEEP = 4
 
 # Backups: permite desactivar la tarea programada en staging via .env
