@@ -4,8 +4,8 @@ import random
 from faker import Faker
 from django.core.files import File
 from django.core.files.base import ContentFile
+from base_feature_app.management.commands._guards import FakeDataCommand
 from base_feature_app.models import Product
-from django.core.management.base import BaseCommand
 from django_attachments.models import Attachment, Library
 from PIL import Image, ImageDraw
 
@@ -22,7 +22,7 @@ GRADIENT_PALETTES = [
     ((255, 165, 2), (255, 200, 87)),
 ]
 
-class Command(BaseCommand):
+class Command(FakeDataCommand):
     help = 'Create Product records in the database'
 
     def add_arguments(self, parser):
