@@ -20,8 +20,8 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 const TIMELINE_STEPS: { label: string; desc: string; statuses: OrderStatus[] }[] = [
-  { label: 'Pedido recibido', desc: 'Confirmamos tu pedido y el abono.', statuses: ['pending_payment', 'payment_confirmed', 'in_production', 'shipped', 'delivered'] },
-  { label: 'Pago confirmado', desc: 'El abono fue procesado exitosamente.', statuses: ['payment_confirmed', 'in_production', 'shipped', 'delivered'] },
+  { label: 'Pedido recibido', desc: 'Ya tenemos tu pedido.', statuses: ['pending_payment', 'payment_confirmed', 'in_production', 'shipped', 'delivered'] },
+  { label: 'Pago confirmado', desc: 'El pago fue procesado exitosamente.', statuses: ['payment_confirmed', 'in_production', 'shipped', 'delivered'] },
   { label: 'En producción', desc: 'Tu peluche está siendo cosido a mano.', statuses: ['in_production', 'shipped', 'delivered'] },
   { label: 'Listo para envío', desc: 'Empacado con amor y esperando al mensajero.', statuses: ['shipped', 'delivered'] },
   { label: 'En camino', desc: 'Tu peluche está en ruta hacia ti.', statuses: ['shipped', 'delivered'] },

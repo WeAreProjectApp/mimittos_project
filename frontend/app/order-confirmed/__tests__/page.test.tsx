@@ -63,6 +63,26 @@ describe('OrderConfirmedPage', () => {
     expect(screen.getByText(/Pago confirmado/i)).toBeInTheDocument()
   })
 
+  it('confirms a full payment as such', async () => {
+    // Fails if someone who paid everything reads that only half of it arrived.
+    mockGetInfo.mockResolvedValue({ ...paymentInfo, status: 'approved', payment_mode: 'full', amount_paid_now: 128000, balance_amount: 0 })
+
+    render(<Suspense fallback={null}><OrderConfirmedPage /></Suspense>)
+
+    expect(await screen.findByText('El pago completo fue acreditado.')).toBeInTheDocument()
+    expect(screen.getByText('Tu pago fue procesado exitosamente. Comenzaremos a producir tu peluche muy pronto.')).toBeInTheDocument()
+  })
+
+  it('confirms a deposit without inventing its percentage', async () => {
+    // Fails if a 30% deposit is confirmed as 50%.
+    mockGetInfo.mockResolvedValue({ ...paymentInfo, status: 'approved', amount_paid_now: 38400, balance_amount: 89600 })
+
+    render(<Suspense fallback={null}><OrderConfirmedPage /></Suspense>)
+
+    expect(await screen.findByText('El abono fue acreditado.')).toBeInTheDocument()
+    expect(screen.getByText('Tu abono fue procesado exitosamente. Comenzaremos a producir tu peluche muy pronto.')).toBeInTheDocument()
+  })
+
   it('retains the cart after an access-required response', async () => {
     // Fails if a rejected private page hides recovery or discards products before authorization.
     const retainedItem = { peluch_id: 1, size_id: 1, color_id: 1, quantity: 2 }
