@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 import { orderService } from '@/lib/services/orderService'
 import { useAuthStore } from '@/lib/stores/authStore'
 import { useRequireAuth } from '@/lib/hooks/useRequireAuth'
-import { onlinePaymentAmount, onlinePaymentLabel } from '@/lib/utils/pricing'
+import { onlinePaymentAmount, onlinePaymentLabel, orderTotal } from '@/lib/utils/pricing'
 import type { OrderListItem, OrderStatus } from '@/lib/types'
 
 const STATUS_CONFIG: Record<OrderStatus, { label: string; bg: string; color: string; pulse: boolean }> = {
@@ -153,7 +153,7 @@ export default function OrdersPage() {
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4" style={{ padding: '18px 24px', alignItems: 'center', background: 'var(--cream-warm)', borderBottom: '1px dashed rgba(212,132,138,.2)' }}>
                   <div><div style={cellLbl}>Pedido</div><div style={cellVal}>{order.order_number}</div></div>
                   <div><div style={cellLbl}>Fecha</div><div style={cellVal}>{fmtDate(order.created_at)}</div></div>
-                  <div><div style={cellLbl}>Total</div><div style={{ ...cellVal, color: 'var(--terracotta)', fontSize: 16 }}>{fmt(order.total_amount)}</div></div>
+                  <div><div style={cellLbl}>Total</div><div style={{ ...cellVal, color: 'var(--terracotta)', fontSize: 16 }}>{fmt(orderTotal(order))}</div></div>
                   <div>
                     <div style={cellLbl}>Estado</div>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 999, fontSize: 11, fontWeight: 700, letterSpacing: '.04em', background: sc.bg, color: sc.color }}>

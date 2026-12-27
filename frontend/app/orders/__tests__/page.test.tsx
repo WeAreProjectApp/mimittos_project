@@ -63,6 +63,15 @@ describe('OrdersPage', () => {
     expect(await screen.findByText(summary)).toBeInTheDocument()
   })
 
+  it('shows the total that the customer pays, with the discount taken off', async () => {
+    // Fails if the total is only the products, and does not match what the customer paid.
+    mockGetMyOrders.mockResolvedValue([{ ...customerOrder, ...FULL_PAYMENT }])
+
+    render(<OrdersPage />)
+
+    expect(await screen.findByText('$115.200')).toBeInTheDocument()
+  })
+
   it.each([
     { payment: 'a full payment', amounts: FULL_PAYMENT, summary: '💳 Pago pendiente $115.200 · Saldo $0' },
     { payment: 'a deposit', amounts: DEPOSIT, summary: '💳 Abono pendiente $64.000 · Saldo $64.000' },
