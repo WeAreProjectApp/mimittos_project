@@ -188,6 +188,29 @@ describe('CheckoutPage', () => {
     jest.restoreAllMocks()
   })
 
+  it('keeps the pay button off while the payment page opens', async () => {
+    // Fails if another tap on a slow phone can create a second order.
+    mockUseRouter.mockReturnValue({ push: jest.fn() })
+    setCartState({ items: [peluchItem], clearCart: jest.fn() })
+    mockOrderService.createOrder.mockResolvedValueOnce({
+      order_number: 'PELUCH-001', order_access_token: 'order-token', expires_at: futureExpiry(),
+      deposit_amount: 64000, balance_amount: 64000, shipping_amount: 0, discount_amount: 0,
+      payment_mode: 'deposit', amount_paid_now: 64000, total_amount: 128000, is_guest: false,
+    })
+    jest.spyOn(HTMLFormElement.prototype, 'checkValidity').mockReturnValue(true)
+    jest.spyOn(HTMLFormElement.prototype, 'reportValidity').mockReturnValue(true)
+
+    render(<CheckoutPage />)
+    await waitFor(() => expect(screen.getByRole('checkbox')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('checkbox'))
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('button', { name: /Ir a pagar/i }).closest('form')!)
+    })
+
+    expect(screen.getByRole('button', { name: 'Procesando...' })).toBeDisabled()
+    jest.restoreAllMocks()
+  })
+
   it('preserves cart state for indexed media recovery', async () => {
     // Fails if an indexed error is attached to the first cart line instead of its failed variant.
     const clearCart = jest.fn()
