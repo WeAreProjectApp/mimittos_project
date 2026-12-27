@@ -22,6 +22,7 @@ from base_feature_app.services.analytics_service import (
     EXPORT_ORDER_CHUNK_SIZE,
     AnalyticsService,
 )
+from base_feature_app.tests.factories import WompiTransactionFactory
 
 
 def _catalog(index: int = 0) -> tuple[Peluch, GlobalSize, GlobalColor]:
@@ -46,6 +47,7 @@ def _order(index: int) -> Order:
         address='Street 1',
         city='Bogota',
         department='Cundinamarca',
+        status=Order.Status.PAYMENT_CONFIRMED,
         total_amount=10000,
         deposit_amount=5000,
         balance_amount=5000,
@@ -196,12 +198,56 @@ def test_export_orders_csv_neutralizes_text_formulas(dangerous_text):
 def test_export_orders_csv_preserves_numeric_cells():
     """Formula defenses do not convert amounts or quantities to escaped text."""
     order = _create_orders_with_items(1)[0]
-    Order.objects.filter(pk=order.pk).update(customer_name='=1+1', balance_amount=0)
+    Order.objects.filter(pk=order.pk).update(customer_name='=1+1', deposit_amount=10000, balance_amount=0)
 
     exported = AnalyticsService.export_orders_csv(date(2000, 1, 1), date(2100, 1, 1))
 
     row = _csv_rows(exported)[1]
-    assert (row[7], row[8], row[9], row[15], row[16]) == ('10000', '5000', '0', '1', '10000')
+    assert (row[7], row[8], row[9], row[15], row[16]) == ('10000', '10000', '0', '1', '10000')
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('amounts', 'exported_amounts'), [
+    pytest.param(
+        {'payment_mode': Order.PaymentMode.DEPOSIT, 'amount_paid_now': 5000, 'balance_amount': 6500},
+        ['11500', '5000', '6500'], id='deposit-with-shipping',
+    ),
+    pytest.param(
+        {'payment_mode': Order.PaymentMode.FULL, 'amount_paid_now': 10500, 'balance_amount': 0},
+        ['10500', '10500', '0'], id='full-payment-with-shipping-and-discount',
+    ),
+    pytest.param({'amount_paid_now': 0}, ['10000', '5000', '5000'], id='order-older-than-the-paid-amount'),
+])
+def test_export_orders_csv_amounts_add_up(amounts, exported_amounts):
+    """What was paid online plus the balance is the total of the order."""
+    order = _create_orders_with_items(1)[0]
+    Order.objects.filter(pk=order.pk).update(**amounts)
+
+    rows = _csv_rows(AnalyticsService.export_orders_csv(date(2000, 1, 1), date(2100, 1, 1)))
+
+    # Bug it catches: a full payment exported as half of the order.
+    assert rows[0][7:10] == ['Total', 'Pagado en línea', 'Saldo']
+    assert rows[1][7:10] == exported_amounts
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('status', 'payment_status', 'paid'), [
+    pytest.param(Order.Status.PENDING_PAYMENT, 'pending', '0', id='waiting-for-its-payment'),
+    pytest.param(Order.Status.CANCELLED, None, '0', id='cancelled-without-a-payment'),
+    pytest.param(Order.Status.CANCELLED, 'declined', '0', id='cancelled-after-a-decline'),
+    pytest.param(Order.Status.CANCELLED, 'approved', '5000', id='cancelled-after-paying'),
+])
+def test_export_orders_csv_shows_as_paid_only_what_came_in(status, payment_status, paid):
+    """The total of the order is always there, and what was paid is what the shop received."""
+    order = _create_orders_with_items(1)[0]
+    Order.objects.filter(pk=order.pk).update(status=status, balance_amount=6500)
+    if payment_status:
+        WompiTransactionFactory(order=order, status=payment_status)
+
+    row = _csv_rows(AnalyticsService.export_orders_csv(date(2000, 1, 1), date(2100, 1, 1)))[1]
+
+    # Bugs it catches: a deposit that never arrived shown as paid, or a refund that nobody sees is due.
+    assert row[7:10] == ['11500', paid, '6500']
 
 
 @pytest.mark.django_db
