@@ -901,6 +901,7 @@ denial stops further status checks and returns to recovery.
 3. La tabla muestra las filas de esa página, el total del servidor y `Página 1 de N`.
 4. Staff clicks a status dropdown on a row → `PATCH /api/orders/{number}/status/` updates the status.
 5. Staff enters a tracking number → `PATCH /api/orders/{number}/tracking/` saves carrier + guide.
+6. Staff clicks a row → `GET /api/orders/{number}/` opens its detail, with the amount and the status of the online payment. The discount shows only when the customer paid everything.
 
 **Branching conditions:**
 
