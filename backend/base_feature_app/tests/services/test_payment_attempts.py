@@ -15,6 +15,7 @@ from freezegun import freeze_time
 from base_feature_app.models import Order, WompiTransaction
 from base_feature_app.services.wompi_service import (
     ALREADY_PAID,
+    MAX_ATTEMPTS,
     NOT_PAYABLE,
     PAYMENT_IN_PROGRESS,
     RESULT_UNKNOWN,
@@ -101,6 +102,17 @@ def test_a_slow_wompi_does_not_leave_a_bank_payment_half_done(payment, wompi):
 
         assert clock() < datetime(2026, 12, 23, 15, 0, 26)
     assert outcome(payment)[1] == [('charge-1', 'error')]
+
+
+def test_an_order_takes_a_limited_number_of_tries(payment, wompi):
+    """Catches: an order that takes one try after another without end."""
+    for _try in range(MAX_ATTEMPTS):
+        pay(payment, 'CARD')
+        wompi.tells(f'charge-{len(wompi.charges)}', 'DECLINED')
+
+    assert _refusal(payment) == NOT_PAYABLE
+
+    assert len(wompi.charges) == MAX_ATTEMPTS
 
 
 # ---------------------------------------------------------------------------
