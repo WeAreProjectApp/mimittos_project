@@ -259,6 +259,73 @@ test.describe('Payment method submissions', () => {
     },
   );
 
+  // Bug caught: someone whose Nequi approval takes longer than the countdown reads that it was rejected, and pays again.
+  test(
+    'should lead to the order status when Nequi has not answered',
+    { tag: [...PAYMENT_NEQUI_SUBMIT, '@outcome:failure'] },
+    async ({ page }) => {
+      await page.clock.install();
+      await mockBaselinePaymentRoutes(page);
+      await page.route('**/api/payment/process/', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ status: 'PENDING', redirect_url: '', wompi_id: 'wompi-nequi-2' }),
+        }),
+      );
+      await page.route('**/api/payment/check/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            status: 'pending',
+            order_status: 'pending_payment',
+            synced: false,
+            wompi_status_message: '',
+            payment_method_type: 'NEQUI',
+            amount_in_cents: 6400000,
+          }),
+        }),
+      );
+      await page.route('**/api/orders/track/**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            order_number: ORDER_NUMBER,
+            status: 'pending_payment',
+            payment_status: 'pending',
+            tracking_number: '',
+            shipping_carrier: '',
+            checkout_url: '',
+            created_at: '2026-04-20T10:00:00Z',
+            updated_at: '2026-04-20T10:00:00Z',
+            customer_name: 'Ana Garcia',
+            address: 'Calle 50 # 40-20',
+            city: 'Bogotá',
+            department: 'Cundinamarca',
+            items: [],
+          }),
+        }),
+      );
+
+      await page.goto(`/payment?order=${ORDER_NUMBER}&deposit=64000`);
+      await waitForPageLoad(page);
+
+      await page.getByRole('button', { name: /Nequi/ }).click();
+      await page.getByPlaceholder('3001234567').fill('3009876543');
+      await page.getByRole('button', { name: /Pagar/ }).click();
+      await expect(page.getByText('Esperando aprobación en Nequi')).toBeVisible();
+
+      await page.clock.fastForward('05:00');
+      await expect(page.getByText('Todavía no tenemos respuesta de Nequi')).toBeVisible();
+
+      await page.getByRole('link', { name: 'Ver estado del pedido' }).click();
+      await page.waitForURL(/\/tracking\?order=/);
+      await expect(page.getByRole('heading', { name: ORDER_NUMBER })).toBeVisible();
+    },
+  );
+
   test(
     'should submit PSE payment with bank and ID and follow redirect_url',
     { tag: [...PAYMENT_PSE_SUBMIT] },

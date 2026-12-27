@@ -98,4 +98,46 @@ describe('OrderConfirmedPage', () => {
     expect(mockCheckStatus).toHaveBeenCalledTimes(1)
     expect(useCartStore.getState().items).toEqual([retainedItem])
   })
+
+  const nequiPending = {
+    status: 'pending', order_status: 'pending_payment', synced: false, wompi_status_message: '',
+    payment_method_type: 'NEQUI', amount_in_cents: 12800000,
+  }
+  const minutesPass = (minutes: number) => act(async () => { await jest.advanceTimersByTimeAsync(minutes * 60_000) })
+  // Leaves the page counting down, with Nequi still silent.
+  const waitForNequi = async () => {
+    mockGetInfo.mockResolvedValue(paymentInfo)
+    mockCheckStatus.mockResolvedValue(nequiPending)
+    jest.useFakeTimers()
+    render(<Suspense fallback={null}><OrderConfirmedPage /></Suspense>)
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    await act(async () => { await jest.advanceTimersByTimeAsync(1_500) })
+  }
+
+  it('confirms a Nequi payment that is approved after the countdown', async () => {
+    // Fails if the page gives up after five minutes, or calls the payment rejected and the customer pays again.
+    await waitForNequi()
+    await minutesPass(6)
+
+    expect(screen.getByText('Todavía no tenemos respuesta de Nequi')).toBeInTheDocument()
+    expect(screen.getByText('Si ya aprobaste el cobro, no pagues de nuevo: te avisaremos por correo cuando se confirme.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ver estado del pedido' })).toHaveAttribute('href', '/tracking?order=ORD-001')
+
+    mockCheckStatus.mockResolvedValue({ ...nequiPending, status: 'approved', synced: true })
+    await minutesPass(1)
+
+    expect(screen.getByText('¡Pedido confirmado!')).toBeInTheDocument()
+  })
+
+  it('stops asking about a Nequi payment half an hour after the countdown', async () => {
+    // Fails if a forgotten tab keeps the server asking Wompi for ever.
+    await waitForNequi()
+    await minutesPass(36)
+    const asked = mockCheckStatus.mock.calls.length
+
+    await minutesPass(60)
+
+    // quality: allow-mock-only (the absence of further private polling is observable only at its service boundary)
+    expect(mockCheckStatus).toHaveBeenCalledTimes(asked)
+  })
 })
