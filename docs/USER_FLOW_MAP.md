@@ -741,6 +741,7 @@ The per-product huella cost is retained.
 | Browser storage unavailable | Access remains usable in the current page session |
 | Unrelated tracking failure | Generic tracking error |
 | Authorized | Timeline, shipping details, items and payment status render |
+| Unpaid order | A notice says that the payment is pending, was rejected or failed. It offers no payment link |
 
 ---
 
