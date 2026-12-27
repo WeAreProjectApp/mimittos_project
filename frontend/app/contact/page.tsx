@@ -1,5 +1,7 @@
 import Link from 'next/link'
 
+import ContactForm from '@/components/contact/ContactForm'
+
 export default function ContactPage() {
   return (
     <main>
@@ -26,36 +28,7 @@ export default function ContactPage() {
         {/* Form */}
         <div style={{ background: '#fff', borderRadius: 'var(--radius-lg)', padding: 40, boxShadow: 'var(--shadow-sm)' }}>
           <h2 style={{ fontFamily: "'Quicksand', sans-serif", fontWeight: 700, fontSize: 26, color: 'var(--navy)', marginBottom: 24 }}>Envíanos un mensaje</h2>
-          <form style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-[14px]">
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <label style={fieldLabelStyle}>Nombre completo</label>
-                <input style={fieldInputStyle} placeholder="Tu nombre" />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <label style={fieldLabelStyle}>Correo electrónico</label>
-                <input type="email" style={fieldInputStyle} placeholder="tu@correo.com" />
-              </div>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <label style={fieldLabelStyle}>Asunto</label>
-              <select style={fieldInputStyle}>
-                <option>Consulta sobre un pedido</option>
-                <option>Pedido especial / personalización</option>
-                <option>Seguimiento de pedido</option>
-                <option>Garantía o reparación</option>
-                <option>Otro</option>
-              </select>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <label style={fieldLabelStyle}>Mensaje</label>
-              <textarea style={{ ...fieldInputStyle, resize: 'vertical', minHeight: 120 }} placeholder="Cuéntanos en qué podemos ayudarte..." />
-            </div>
-            <button type="submit" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 10, padding: '16px 28px', borderRadius: 999, fontWeight: 700, fontSize: 15, background: 'var(--coral)', color: '#fff', boxShadow: '0 8px 22px rgba(212,132,138,.35)', border: 'none', cursor: 'pointer', fontFamily: 'inherit' }}>
-              Enviar mensaje
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-            </button>
-          </form>
+          <ContactForm />
         </div>
 
         {/* Info */}
@@ -114,14 +87,4 @@ export default function ContactPage() {
 const eyebrowStyle: React.CSSProperties = {
   color: 'var(--coral)', fontFamily: "'Quicksand', sans-serif",
   fontWeight: 600, fontSize: 13, letterSpacing: '.16em', textTransform: 'uppercase', marginBottom: 8,
-}
-
-const fieldLabelStyle: React.CSSProperties = {
-  fontSize: 12, fontWeight: 700, color: 'var(--navy)', letterSpacing: '.04em', textTransform: 'uppercase',
-}
-
-const fieldInputStyle: React.CSSProperties = {
-  background: 'var(--cream-warm)', border: '1.5px solid rgba(27,42,74,.08)', borderRadius: 12,
-  padding: '12px 14px', fontFamily: 'inherit', fontSize: 14, color: 'var(--navy)',
-  outline: 'none', width: '100%',
 }
