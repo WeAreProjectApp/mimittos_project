@@ -10,7 +10,7 @@ from rest_framework.response import Response
 from base_feature_app.models import Order, WompiTransaction
 from base_feature_app.services.notification_service import NotificationService
 from base_feature_app.services.order_access_service import ORDER_ACCESS_ERROR, OrderAccessService
-from base_feature_app.services.wompi_service import WompiService
+from base_feature_app.services.wompi_service import PaymentRefused, WompiService
 from base_feature_app.utils.throttles import PaymentAcceptanceThrottle
 
 logger = logging.getLogger(__name__)
@@ -36,7 +36,7 @@ def wompi_webhook(request):
 @permission_classes([AllowAny])
 def payment_status(request, reference: str):
     try:
-        tx = WompiTransaction.objects.select_related('order').get(reference=reference)
+        tx = WompiService.find_payment(reference)
     except WompiTransaction.DoesNotExist:
         return Response(ORDER_ACCESS_ERROR, status=status.HTTP_403_FORBIDDEN)
 
@@ -217,6 +217,8 @@ def process_payment(request):
 
     try:
         result = WompiService.process_transaction(tx, method_data, acceptance_token, personal_auth_token)
+    except PaymentRefused as refusal:
+        return Response({'detail': str(refusal)}, status=status.HTTP_409_CONFLICT)
     except Exception as exc:
         logger.error('process_payment failed for %s: %s', order_number, exc, exc_info=True)
         wompi_detail = ''
@@ -246,7 +248,7 @@ def process_payment(request):
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def check_payment_status(request, order_number: str):
-    """Query Wompi directly for the current transaction status and sync our DB."""
+    """Ask Wompi about every charge of the order that can still change, and answer with what the shop knows then."""
     try:
         tx = WompiTransaction.objects.select_related('order').get(order__order_number=order_number)
     except WompiTransaction.DoesNotExist:
@@ -255,53 +257,14 @@ def check_payment_status(request, order_number: str):
     if not OrderAccessService.has_access(request, tx.order):
         return Response(ORDER_ACCESS_ERROR, status=status.HTTP_403_FORBIDDEN)
 
-    if not tx.wompi_id:
-        return Response({
-            'status': tx.status,
-            'order_status': tx.order.status,
-            'synced': False,
-            'wompi_status_message': '',
-            'payment_method_type': tx.payment_method_type or '',
-            'amount_in_cents': tx.amount_in_cents,
-        })
-
-    wompi_data = WompiService.fetch_transaction(tx.wompi_id)
-    if not wompi_data:
-        return Response({
-            'status': tx.status,
-            'order_status': tx.order.status,
-            'synced': False,
-            'wompi_status_message': '',
-            'payment_method_type': tx.payment_method_type or '',
-            'amount_in_cents': tx.amount_in_cents,
-        })
-
-    wompi_status_raw = wompi_data.get('status', '').upper()
-    status_map = {
-        'APPROVED': WompiTransaction.Status.APPROVED,
-        'DECLINED': WompiTransaction.Status.DECLINED,
-        'VOIDED': WompiTransaction.Status.VOIDED,
-        'ERROR': WompiTransaction.Status.ERROR,
-    }
-    new_status = status_map.get(wompi_status_raw)
-
-    if new_status:
-        tx = WompiService.apply_transaction_data(
-            tx.reference, wompi_data, cancel_failed=True,
-            notes=f'Pago Wompi {wompi_status_raw}: {wompi_data.get("status_message") or "sin detalle"}',
-        )
-    else:
-        # The provider call may have overlapped a webhook even when it returned
-        # no terminal status. Publish the current local state in that case.
-        tx.refresh_from_db()
-        tx.order.refresh_from_db()
-
+    answered = WompiService.refresh_attempts(tx, cancel_failed=True)
+    tx = WompiTransaction.objects.select_related('order').get(pk=tx.pk)
     return Response({
         'status': tx.status,
         'order_status': tx.order.status,
-        'synced': bool(new_status),
-        'wompi_status_message': wompi_data.get('status_message') or '',
-        'payment_method_type': tx.payment_method_type or wompi_data.get('payment_method_type') or '',
+        'synced': answered and tx.status != WompiTransaction.Status.PENDING,
+        'wompi_status_message': (tx.raw_response or {}).get('status_message') or '',
+        'payment_method_type': tx.payment_method_type or '',
         'amount_in_cents': tx.amount_in_cents,
     })
 

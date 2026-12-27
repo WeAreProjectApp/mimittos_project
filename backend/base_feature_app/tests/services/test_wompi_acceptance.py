@@ -102,7 +102,7 @@ def test_nothing_is_returned_when_both_addresses_fail(mock_get, caplog, wrong_an
 
 
 @patch(_GET)
-def test_an_address_that_failed_is_left_alone_for_half_a_minute(mock_get, caplog):
+def test_an_address_that_does_not_answer_is_left_alone_for_half_a_minute(mock_get, caplog):
     """Catches: a Wompi that hangs holding a process of the shop on every visit, or never being asked again."""
     caplog.set_level(logging.WARNING, logger=_SERVICE_LOGGER)
     mock_get.side_effect = requests.Timeout('too slow')
@@ -116,6 +116,15 @@ def test_an_address_that_failed_is_left_alone_for_half_a_minute(mock_get, caplog
         clock.tick(31)
         mock_get.side_effect = [_answer(_BOTH)]
         assert WompiService.get_acceptance_tokens() == _TOKENS
+
+
+@patch(_GET)
+def test_a_quick_wrong_answer_does_not_stop_the_next_buyer(mock_get):
+    """Catches: one stumble of Wompi that leaves half a minute without payments."""
+    mock_get.side_effect = [_answer(b'<html>502</html>', 502), _answer({'message': 'Not Found'}, 404), _answer(_BOTH)]
+
+    assert WompiService.get_acceptance_tokens() == {}
+    assert WompiService.get_acceptance_tokens() == _TOKENS
 
 
 @pytest.mark.parametrize(('current_status', 'previous_status'), [(400, 401), (422, 422)], ids=['empty-key', 'wrong-key'])

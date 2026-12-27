@@ -16,6 +16,7 @@ from base_feature_app.models import (
     GlobalColor,
     Order,
     OrderStatusHistory,
+    PaymentAttempt,
     Peluch,
     Review,
     WompiTransaction,
@@ -445,6 +446,14 @@ def test_check_payment_preserves_concurrent_administrative_progress(api_client, 
     assert not OrderStatusHistory.objects.filter(order_id=wompi_tx.order_id, new_status=Order.Status.PAYMENT_CONFIRMED).exists()
 
 
+def _decline_first_attempt(tx):
+    """Leave the order as a declined charge does: it can still be paid, with another attempt."""
+    PaymentAttempt.objects.create(
+        payment=tx, reference=tx.reference, wompi_id='attempt-a', status=WompiTransaction.Status.DECLINED,
+    )
+    WompiTransaction.objects.filter(pk=tx.pk).update(wompi_id='attempt-a', status=WompiTransaction.Status.DECLINED)
+
+
 def _card_retry_payload(tx):
     return {
         'order_number': tx.order.order_number, 'method': 'CARD', 'card_token': 'synthetic-card',
@@ -456,8 +465,8 @@ def _card_retry_payload(tx):
 @override_settings(WOMPI_EVENTS_SECRET='test_secret', ADMIN_EMAIL='admin@example.com')
 def test_retry_webhook_before_response_confirms_payment(api_client, wompi_tx, mailoutbox, django_capture_on_commit_callbacks):
     Order.objects.filter(pk=wompi_tx.order_id).update(status=Order.Status.PENDING_PAYMENT)
-    WompiTransaction.objects.filter(pk=wompi_tx.pk).update(wompi_id='attempt-a', status=WompiTransaction.Status.DECLINED)
-    event = _make_wompi_event('test_secret', reference=wompi_tx.reference, tx_id='attempt-b')
+    _decline_first_attempt(wompi_tx)
+    event = _make_wompi_event('test_secret', reference=f'{wompi_tx.reference}-2', tx_id='attempt-b')
 
     def provider_reply(*args, **kwargs):
         delivered = api_client.post('/api/payment/wompi/webhook/', data=json.dumps(event), content_type='application/json')
@@ -482,9 +491,9 @@ def test_retry_webhook_before_response_confirms_payment(api_client, wompi_tx, ma
 
 @pytest.mark.django_db
 @override_settings(WOMPI_EVENTS_SECRET='test_secret', ADMIN_EMAIL='admin@example.com')
-def test_prior_attempt_approval_confirms_the_reference(api_client, wompi_tx, mailoutbox, django_capture_on_commit_callbacks):
+def test_prior_attempt_approval_confirms_the_order(api_client, wompi_tx, mailoutbox, django_capture_on_commit_callbacks):
     Order.objects.filter(pk=wompi_tx.order_id).update(status=Order.Status.PENDING_PAYMENT)
-    WompiTransaction.objects.filter(pk=wompi_tx.pk).update(wompi_id='attempt-a', status=WompiTransaction.Status.DECLINED)
+    _decline_first_attempt(wompi_tx)
     provider = MagicMock(status_code=201)
     provider.json.return_value = {'data': {'id': 'attempt-b', 'status': 'PENDING', 'payment_method_type': 'CARD'}}
     event = _make_wompi_event('test_secret', reference=wompi_tx.reference, tx_id='attempt-a')
@@ -504,7 +513,7 @@ def test_prior_attempt_approval_confirms_the_reference(api_client, wompi_tx, mai
     assert wompi_tx.status == WompiTransaction.Status.APPROVED
     assert wompi_tx.order.status == Order.Status.PAYMENT_CONFIRMED
     assert wompi_tx.order.status_history.count() == 1
-    assert len(mailoutbox) == 2
+    assert len(mailoutbox) == 3, 'the buyer, the new order, and the review of the two charges'
 
 
 # ---------------------------------------------------------------------------
@@ -516,6 +525,18 @@ def test_payment_status_returns_200_for_valid_reference(api_client, wompi_tx):
     response = api_client.get(f'/api/payment/status/{wompi_tx.reference}/')
     assert response.status_code == 200
     assert response.data['reference'] == wompi_tx.reference
+    assert response.data['order_number'] == wompi_tx.order.order_number
+
+
+@pytest.mark.django_db
+def test_payment_status_is_found_by_the_reference_of_any_attempt(api_client, wompi_tx):
+    """Catches: an order that disappears for whoever has the reference of its second attempt."""
+    _decline_first_attempt(wompi_tx)
+    PaymentAttempt.objects.create(payment=wompi_tx, reference=f'{wompi_tx.reference}-2')
+
+    response = api_client.get(f'/api/payment/status/{wompi_tx.reference}-2/')
+
+    assert response.status_code == 200
     assert response.data['order_number'] == wompi_tx.order.order_number
 
 

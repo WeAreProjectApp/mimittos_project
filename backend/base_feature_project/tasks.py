@@ -24,6 +24,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from huey import crontab
 from huey.contrib.djhuey import db_periodic_task, db_task
@@ -335,28 +336,23 @@ def confirm_pending_payments():
     cancelled here: a buyer whose charge was declined can still try again until
     the daily run.
     """
-    from base_feature_app.models import Order, WompiTransaction
+    from base_feature_app.models import Order, PaymentAttempt, WompiTransaction
     from base_feature_app.services.wompi_service import WompiService
 
+    # An order that nobody tried to pay has nothing to ask about, and must not take the place of one that was paid.
+    tried = Q(pk__in=PaymentAttempt.objects.values('payment')) | ~Q(wompi_id='')
     txs = WompiTransaction.objects.filter(
-        order__status=Order.Status.PENDING_PAYMENT,
-    ).exclude(wompi_id='').order_by('-created_at')[:HOURLY_PAYMENTS_LIMIT]
+        tried, order__status=Order.Status.PENDING_PAYMENT,
+    ).order_by('-created_at')[:HOURLY_PAYMENTS_LIMIT]
 
     confirmed = 0
     unanswered = 0
     for tx in txs:
-        wompi_data = WompiService.fetch_transaction(tx.wompi_id)
-        if not wompi_data:
-            unanswered += 1
-            if unanswered == 3:
-                # Wompi is down. Each question waits 10 seconds, and other tasks need this worker.
-                break
-        elif (wompi_data.get('status') or '').upper() == 'APPROVED':
-            tx = WompiService.apply_transaction_data(
-                tx.reference, wompi_data,
-                notes=f'Pago Wompi APPROVED: {wompi_data.get("status_message") or "sin detalle"}',
-            )
-            confirmed += int(tx.order.status == Order.Status.PAYMENT_CONFIRMED)
+        unanswered += int(not WompiService.refresh_attempts(tx))
+        confirmed += Order.objects.filter(pk=tx.order_id, status=Order.Status.PAYMENT_CONFIRMED).count()
+        if unanswered == 3:
+            # Wompi is down. Each question waits 10 seconds, and other tasks need this worker.
+            break
 
     if confirmed or unanswered:
         order_logger.info('confirm_pending_payments: confirmed=%s unanswered=%s', confirmed, unanswered)
@@ -373,13 +369,17 @@ def reconcile_pending_payments():
 
     Rules:
     - Only evaluates transactions with created_at > 1h ago (no fresh ones).
-    - If Wompi reports APPROVED → confirm payment.
-    - If Wompi reports DECLINED/VOIDED/ERROR → cancel the order.
-    - If order has been PENDING_PAYMENT for >24h with no terminal Wompi
-      status → cancel as ABANDONED.
+    - Asks about every attempt that Wompi can still approve, not only the last.
+    - If Wompi reports any of them APPROVED → confirm payment.
+    - If Wompi reports the last one DECLINED/VOIDED/ERROR → cancel the order.
+    - If the last try is >24h old and Wompi gave no terminal status → cancel
+      as ABANDONED. If Wompi does not answer, the next run asks again.
+    - An attempt can stay open after its order was paid by another one, or
+      cancelled. It is asked about for a week: if it goes through, the shop
+      gets an email.
     """
-    from base_feature_app.models import Order, WompiTransaction
-    from base_feature_app.services.wompi_service import WompiService
+    from base_feature_app.models import Order, PaymentAttempt, WompiTransaction
+    from base_feature_app.services.wompi_service import OPEN_ENDED, WompiService
 
     cutoff_recent = timezone.now() - timedelta(hours=1)
     cutoff_stale = timezone.now() - timedelta(hours=24)
@@ -392,50 +392,39 @@ def reconcile_pending_payments():
     cancelled_decline = 0
     confirmed = 0
     cancelled_stale = 0
+    unanswered = 0
 
     for tx in txs:
-        order = tx.order
+        answered = WompiService.refresh_attempts(tx, cancel_failed=True)
+        tx = WompiTransaction.objects.select_related('order').get(pk=tx.pk)
 
-        if not tx.wompi_id:
-            if tx.created_at < cutoff_stale:
+        if tx.order.status == Order.Status.PAYMENT_CONFIRMED:
+            confirmed += 1
+        elif tx.order.status == Order.Status.CANCELLED:
+            cancelled_decline += 1
+        elif not answered:
+            unanswered += 1
+        else:
+            last_attempt = tx.attempts.first()
+            last_try = last_attempt.created_at if last_attempt else tx.created_at
+            if last_try < cutoff_stale:
                 cancelled = WompiService.cancel_abandoned_order(
-                    tx.reference, without_provider_id=True,
-                    notes='Pago abandonado: sin transacción Wompi tras 24h.',
+                    tx.reference, without_provider_id=not tx.wompi_id, expected_provider_id=tx.wompi_id or None,
+                    notes=(
+                        'Pago abandonado: PENDING en Wompi tras 24h.' if tx.wompi_id
+                        else 'Pago abandonado: sin transacción Wompi tras 24h.'
+                    ),
                 )
                 cancelled_stale += int(cancelled)
-            continue
 
-        wompi_data = WompiService.fetch_transaction(tx.wompi_id)
-        if not wompi_data:
-            continue
+    left_open = PaymentAttempt.objects.filter(
+        status__in=OPEN_ENDED, created_at__gte=timezone.now() - timedelta(days=7),
+    ).exclude(payment__order__status=Order.Status.PENDING_PAYMENT)
+    for tx in WompiTransaction.objects.filter(pk__in=left_open.values('payment')):
+        unanswered += int(not WompiService.refresh_attempts(tx))
 
-        wompi_status_raw = (wompi_data.get('status') or '').upper()
-        status_map = {
-            'APPROVED': WompiTransaction.Status.APPROVED,
-            'DECLINED': WompiTransaction.Status.DECLINED,
-            'VOIDED': WompiTransaction.Status.VOIDED,
-            'ERROR': WompiTransaction.Status.ERROR,
-        }
-        new_status = status_map.get(wompi_status_raw)
-
-        if new_status:
-            tx = WompiService.apply_transaction_data(
-                tx.reference, wompi_data, cancel_failed=True,
-                notes=f'Pago Wompi {wompi_status_raw}: {wompi_data.get("status_message") or "sin detalle"}',
-            )
-            if tx.order.status == Order.Status.PAYMENT_CONFIRMED:
-                confirmed += 1
-            elif tx.order.status == Order.Status.CANCELLED:
-                cancelled_decline += 1
-        elif tx.created_at < cutoff_stale and wompi_status_raw == 'PENDING':
-            cancelled = WompiService.cancel_abandoned_order(
-                tx.reference, expected_provider_id=tx.wompi_id,
-                notes='Pago abandonado: PENDING en Wompi tras 24h.',
-            )
-            cancelled_stale += int(cancelled)
-
-    if confirmed or cancelled_decline or cancelled_stale:
+    if confirmed or cancelled_decline or cancelled_stale or unanswered:
         order_logger.info(
-            'reconcile_pending_payments: confirmed=%s cancelled_decline=%s cancelled_stale=%s',
-            confirmed, cancelled_decline, cancelled_stale,
+            'reconcile_pending_payments: confirmed=%s cancelled_decline=%s cancelled_stale=%s unanswered=%s',
+            confirmed, cancelled_decline, cancelled_stale, unanswered,
         )
