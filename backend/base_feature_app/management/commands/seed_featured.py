@@ -8,10 +8,10 @@ Usage:
 import io
 import requests
 from django.core.files.base import ContentFile
-from django.core.management.base import BaseCommand
 from django.db import transaction
 from django_attachments.models import Library, Attachment
 
+from base_feature_app.management.commands._guards import FakeDataCommand
 from base_feature_app.models import (
     Category, GlobalColor, GlobalSize, Peluch, PeluchSizePrice,
 )
@@ -225,7 +225,7 @@ def download_image(url: str, timeout: int = 15) -> bytes | None:
         return None
 
 
-class Command(BaseCommand):
+class Command(FakeDataCommand):
     help = 'Seed 4 featured categories and 4 featured peluches with Unsplash images'
 
     @transaction.atomic

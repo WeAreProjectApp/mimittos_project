@@ -4,10 +4,10 @@ Delete all existing peluches and seed a small set of demo products.
 Usage:
     python manage.py seed_peluches
 """
-from django.core.management.base import BaseCommand
 from django.db import transaction
 from django_attachments.models import Library
 
+from base_feature_app.management.commands._guards import FakeDataCommand
 from base_feature_app.models import (
     Category, GlobalColor, GlobalSize,
     Order, Peluch, PeluchSizePrice,
@@ -180,7 +180,7 @@ SEED_DATA = [
 ]
 
 
-class Command(BaseCommand):
+class Command(FakeDataCommand):
     help = 'Delete all peluches and seed demo products'
 
     @transaction.atomic
