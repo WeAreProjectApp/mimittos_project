@@ -38,6 +38,10 @@ http {
   }
 }
 CONF
+# Some runners come with another web server already there.
+sudo ss -ltnp 'sport = :443' >&2 || true
+sudo systemctl stop nginx apache2 2> /dev/null || true
+sudo fuser -k 443/tcp > /dev/null 2>&1 || true
 node -e 'require("net").createServer(() => {}).listen(8009, "127.0.0.1")' &
 echo ready > "$D/ready"
 exec /usr/sbin/nginx -e "$D/error.log" -c "$D/nginx.conf" -g 'daemon off;'
