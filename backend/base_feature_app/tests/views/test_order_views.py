@@ -741,6 +741,25 @@ def test_order_detail_tells_the_staff_who_made_a_change(request, existing_order,
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(('reader', 'shown'), [
+    ('authenticated_client', None),
+    ('admin_client', 'Production approved'),
+])
+def test_order_detail_gives_the_staff_the_notes_of_a_change(request, existing_order, reader, shown):
+    """Give the notes of a change to the staff, not to the owner of the order."""
+    OrderStatusHistory.objects.create(
+        order=existing_order,
+        previous_status=Order.Status.PAYMENT_CONFIRMED,
+        new_status=Order.Status.IN_PRODUCTION,
+        notes='Production approved',
+    )
+
+    response = request.getfixturevalue(reader).get(f'/api/orders/{existing_order.order_number}/')
+
+    assert [entry['notes'] for entry in response.data['status_history']] == [shown]
+
+
+@pytest.mark.django_db
 def test_order_detail_returns_403_for_other_user(db, existing_order):
     """Verify order detail returns 403 for other user."""
     from django.contrib.auth import get_user_model
