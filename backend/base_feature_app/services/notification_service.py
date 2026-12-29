@@ -461,9 +461,15 @@ class NotificationService:
         """Queue the email with the tracking number of an order that had already shipped.
 
         Call it once the number is saved: any email that reads the order from now on carries it.
+        An order that was put back may ship again the same day, and its shipping email is not
+        repeated. So the number waits for a day, and goes out if no other email took it by then.
         """
         from base_feature_project import tasks
-        tasks.send_tracking_number_email(order.id, timezone.now())
+        order_and_time = (order.id, timezone.now())
+        if order.status == Order.Status.SHIPPED:
+            tasks.send_tracking_number_email(*order_and_time)
+        else:
+            tasks.send_tracking_number_email.schedule(order_and_time, delay=COOLDOWN_HOURS * 60 * 60)
 
     @staticmethod
     def _send(

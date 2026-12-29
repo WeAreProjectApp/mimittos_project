@@ -194,8 +194,11 @@ def update_order_tracking(request, order_number: str):
     order.tracking_number = serializer.validated_data['tracking_number']
     order.shipping_carrier = serializer.validated_data.get('shipping_carrier', order.shipping_carrier)
     order.save(update_fields=['tracking_number', 'shipping_carrier', 'updated_at'])
-    # Before shipping there is nothing to say: the shipping email will carry the number.
-    if order.status == Order.Status.SHIPPED and (order.tracking_number, order.shipping_carrier) != previous:
+    # Before its first shipping there is nothing to say: the shipping email will carry the number.
+    if (order.tracking_number, order.shipping_carrier) != previous and (
+        order.status == Order.Status.SHIPPED
+        or order.status_history.filter(previous_status=Order.Status.SHIPPED).exists()
+    ):
         # Not a `partial`: Django writes the name of the function that failed, and a partial has none.
         transaction.on_commit(lambda: NotificationService.notify_tracking_saved(order), robust=True)
 

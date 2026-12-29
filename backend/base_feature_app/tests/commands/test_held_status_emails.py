@@ -9,15 +9,22 @@ from freezegun import freeze_time
 from huey.contrib.djhuey import HUEY
 from huey.storage import MemoryStorage
 
-from base_feature_app.models import Order
+from base_feature_app.models import Order, WompiTransaction
 from base_feature_app.services import notification_service
 from base_feature_app.services.order_service import OrderService
-from base_feature_app.tests.factories import OrderFactory
+from base_feature_app.services.wompi_service import WompiService
+from base_feature_app.tests.factories import OrderFactory, WompiTransactionFactory
 from base_feature_project import tasks
 
 PRODUCTION_EMAIL_SENT_AT = datetime(2026, 12, 21, 21, 0, tzinfo=UTC)  # Monday 4 p.m. in Bogotá
 SHIPPED_AT = PRODUCTION_EMAIL_SENT_AT + timedelta(hours=17)
 NEXT_TURN = PRODUCTION_EMAIL_SENT_AT + timedelta(hours=24)
+
+# What the subject of each email says, without the number of the order.
+PAYMENT_EMAIL = '¡Tu pedido {} está confirmado! 🧸'
+PRODUCTION_EMAIL = 'Tu peluche {} está en producción 🐻'
+SHIPPING_EMAIL = 'Tu peluche {} está en camino 🚚'
+NUMBER_EMAIL = 'La guía de tu peluche {} 🚚'
 
 
 @pytest.fixture
@@ -39,12 +46,22 @@ def shipped_order(db):
 
 
 @pytest.fixture
-def choose_status(db, django_capture_on_commit_callbacks):
+def choose_status(admin_user, django_capture_on_commit_callbacks):
     """Return what the panel does when someone chooses a status at a given moment."""
     def choose(order, status, at):
         with freeze_time(at), django_capture_on_commit_callbacks(execute=True):
-            OrderService.update_status(order, status)
+            OrderService.update_status(order, status, changed_by=admin_user)
     return choose
+
+
+@pytest.fixture
+def pay_online(db, django_capture_on_commit_callbacks):
+    """Return what happens when Wompi says, once or again, that it approved the payment of an order."""
+    def pay(order, at):
+        payment = WompiTransaction.objects.filter(order=order).first() or WompiTransactionFactory(order=order)
+        with freeze_time(at), django_capture_on_commit_callbacks(execute=True):
+            WompiService.apply_transaction_data(payment.reference, {'id': 'tx-001', 'status': 'APPROVED'})
+    return pay
 
 
 @pytest.fixture
@@ -68,6 +85,20 @@ def run_due_emails(queue, at):
     with freeze_time(at):
         for task in queue.read_schedule():
             queue.enqueue(task).get()
+
+
+def run_two_days(queue, after):
+    """Run what is due at that moment, a day later and two days later."""
+    for hours in (0, 24, 48):
+        run_due_emails(queue, at=after + timedelta(hours=hours))
+
+
+def emails_to_the_customer(mailoutbox, order):
+    """List the subjects of what the customer got, without the number of the order."""
+    return [
+        message.subject.replace(order.order_number, '{}')
+        for message in mailoutbox if message.to == [order.customer_email]
+    ]
 
 
 def test_shipping_email_that_comes_too_soon_is_queued_for_its_turn(shipped_order, email_queue, mailoutbox):
@@ -150,6 +181,232 @@ def test_correcting_a_status_does_not_repeat_the_shipping_email(choose_status, e
 
     # Bug it catches: the same tracking email again a day later.
     assert [message.subject for message in mailoutbox] == [f'Tu peluche {order.order_number} está en camino 🚚']
+
+
+@pytest.mark.parametrize('mistake', [
+    Order.Status.IN_PRODUCTION, Order.Status.PENDING_PAYMENT, Order.Status.CANCELLED,
+])
+def test_payment_email_is_not_repeated_when_the_order_is_put_back(
+    choose_status, pay_online, email_queue, mailoutbox, mistake,
+):
+    """Someone chooses the wrong status for an order that was just paid, and puts it back."""
+    order = OrderFactory()
+    put_back_at = SHIPPED_AT + timedelta(hours=1, minutes=5)
+    pay_online(order, at=SHIPPED_AT)
+    choose_status(order, mistake, at=SHIPPED_AT + timedelta(hours=1))
+    choose_status(order, Order.Status.PAYMENT_CONFIRMED, at=put_back_at)
+
+    run_two_days(email_queue, after=put_back_at)
+
+    # Bug it catches: "tu pago fue procesado" read twice, which looks like a second charge.
+    assert emails_to_the_customer(mailoutbox, order) == [PAYMENT_EMAIL]
+
+
+@pytest.mark.parametrize(('mistake', 'told_at_once'), [
+    (Order.Status.IN_PRODUCTION, [PRODUCTION_EMAIL]),
+    (Order.Status.SHIPPED, [SHIPPING_EMAIL]),
+    (Order.Status.DELIVERED, []),
+    (Order.Status.CANCELLED, []),
+])
+def test_payment_email_is_not_repeated_days_after_the_payment(
+    choose_status, pay_online, email_queue, mailoutbox, mistake, told_at_once,
+):
+    """The mistake comes when the order can already receive another email, so nothing holds it."""
+    order = OrderFactory()
+    put_back_at = SHIPPED_AT + timedelta(minutes=5)
+    pay_online(order, at=SHIPPED_AT - timedelta(days=2))
+    choose_status(order, mistake, at=SHIPPED_AT)
+    choose_status(order, Order.Status.PAYMENT_CONFIRMED, at=put_back_at)
+
+    run_two_days(email_queue, after=put_back_at)
+
+    # Bug it catches: the payment told again at that very moment, or the next day.
+    assert emails_to_the_customer(mailoutbox, order) == [PAYMENT_EMAIL, *told_at_once]
+
+
+@pytest.mark.parametrize(('undone', 'told'), [
+    (Order.Status.IN_PRODUCTION, [PRODUCTION_EMAIL]),
+    (Order.Status.SHIPPED, [SHIPPING_EMAIL]),
+    (Order.Status.DELIVERED, []),
+])
+def test_payment_email_is_not_repeated_when_days_of_work_are_undone(
+    choose_status, pay_online, email_queue, mailoutbox, undone, told,
+):
+    """The order goes back to paid two days after leaving it, and that is not another payment."""
+    order = OrderFactory()
+    pay_online(order, at=SHIPPED_AT - timedelta(days=4))
+    choose_status(order, undone, at=SHIPPED_AT - timedelta(days=2))
+    choose_status(order, Order.Status.PAYMENT_CONFIRMED, at=SHIPPED_AT)
+
+    run_two_days(email_queue, after=SHIPPED_AT)
+
+    # Bug it catches: a correction that comes late, taken for a payment.
+    assert emails_to_the_customer(mailoutbox, order) == [PAYMENT_EMAIL, *told]
+
+
+@pytest.mark.parametrize('paid_after', [
+    pytest.param(timedelta(hours=2), id='the-same-day'),
+    pytest.param(timedelta(days=3), id='days-later'),
+])
+def test_payment_that_comes_in_after_a_mistake_is_confirmed(
+    choose_status, pay_online, email_queue, mailoutbox, paid_after,
+):
+    """Marked as paid by mistake and put back to pending: then the customer pays for real."""
+    order = OrderFactory()
+    choose_status(order, Order.Status.PAYMENT_CONFIRMED, at=SHIPPED_AT)
+    choose_status(order, Order.Status.PENDING_PAYMENT, at=SHIPPED_AT + timedelta(minutes=5))
+    pay_online(order, at=SHIPPED_AT + paid_after)
+
+    run_two_days(email_queue, after=SHIPPED_AT + paid_after)
+
+    # Bug it catches: a real payment taken for a correction, and a customer left without its confirmation.
+    assert emails_to_the_customer(mailoutbox, order) == [PAYMENT_EMAIL, PAYMENT_EMAIL]
+
+
+@pytest.mark.parametrize('paid_before', [
+    pytest.param(timedelta(hours=1), id='the-same-day'),
+    pytest.param(timedelta(days=2), id='days-later'),
+])
+def test_payment_that_wompi_confirms_again_is_not_repeated(
+    choose_status, pay_online, email_queue, mailoutbox, paid_before,
+):
+    """A paid order is put in pending by mistake, and the site finds the same payment again by itself."""
+    order = OrderFactory()
+    found_again_at = SHIPPED_AT + timedelta(minutes=20)
+    pay_online(order, at=SHIPPED_AT - paid_before)
+    choose_status(order, Order.Status.PENDING_PAYMENT, at=SHIPPED_AT)
+    pay_online(order, at=found_again_at)
+
+    run_two_days(email_queue, after=found_again_at)
+
+    # Bug it catches: a single charge that is told twice because nobody put the status back by hand.
+    assert Order.objects.get(pk=order.pk).status == Order.Status.PAYMENT_CONFIRMED
+    assert emails_to_the_customer(mailoutbox, order) == [PAYMENT_EMAIL]
+
+
+def test_payment_registered_by_hand_days_after_a_mistake_is_confirmed(choose_status, email_queue, mailoutbox):
+    """The customer paid by transfer, so it is the shop that chooses "Pago confirmado"."""
+    order = OrderFactory()
+    paid_at = SHIPPED_AT + timedelta(days=3)
+    choose_status(order, Order.Status.PAYMENT_CONFIRMED, at=SHIPPED_AT)
+    choose_status(order, Order.Status.PENDING_PAYMENT, at=SHIPPED_AT + timedelta(minutes=5))
+    choose_status(order, Order.Status.PAYMENT_CONFIRMED, at=paid_at)
+
+    run_two_days(email_queue, after=paid_at)
+
+    # Bug it catches: every payment that a person registers taken for a correction.
+    assert emails_to_the_customer(mailoutbox, order) == [PAYMENT_EMAIL, PAYMENT_EMAIL]
+
+
+@pytest.mark.parametrize(('right', 'mistake', 'told'), [
+    (Order.Status.SHIPPED, Order.Status.DELIVERED, SHIPPING_EMAIL),
+    (Order.Status.SHIPPED, Order.Status.CANCELLED, SHIPPING_EMAIL),
+    (Order.Status.SHIPPED, Order.Status.IN_PRODUCTION, SHIPPING_EMAIL),
+    (Order.Status.IN_PRODUCTION, Order.Status.SHIPPED, PRODUCTION_EMAIL),
+])
+def test_putting_the_right_status_back_does_not_repeat_its_email(
+    choose_status, email_queue, mailoutbox, right, mistake, told,
+):
+    """Its email had already gone out when someone chose the wrong status and put it back."""
+    order = OrderFactory(tracking_number='GUIA-7777')
+    put_back_at = SHIPPED_AT + timedelta(hours=1, minutes=5)
+    choose_status(order, right, at=SHIPPED_AT)
+    choose_status(order, mistake, at=SHIPPED_AT + timedelta(hours=1))
+    choose_status(order, right, at=put_back_at)
+
+    run_two_days(email_queue, after=put_back_at)
+
+    # Bug it catches: the same news again the next day.
+    assert emails_to_the_customer(mailoutbox, order) == [told]
+
+
+@pytest.mark.parametrize('mistake', [
+    Order.Status.IN_PRODUCTION, Order.Status.DELIVERED, Order.Status.CANCELLED,
+])
+def test_number_saved_while_the_order_was_put_back_reaches_the_customer_once(
+    choose_status, save_tracking_number, email_queue, mailoutbox, mistake,
+):
+    """Shipped without its number, put back by mistake, and shipped again at the end of the day."""
+    order = OrderFactory(status=Order.Status.IN_PRODUCTION)
+    shipped_again_at = SHIPPED_AT + timedelta(hours=20)
+    choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT)
+    choose_status(order, mistake, at=SHIPPED_AT + timedelta(minutes=5))
+    save_tracking_number(order, 'GUIA-8888', at=SHIPPED_AT + timedelta(minutes=10))
+    run_due_emails(email_queue, at=shipped_again_at)
+    choose_status(order, Order.Status.SHIPPED, at=shipped_again_at)
+
+    run_two_days(email_queue, after=shipped_again_at)
+
+    # Bug it catches: a customer who reads "te avisaremos" and never hears about the number.
+    assert emails_to_the_customer(mailoutbox, order) == [SHIPPING_EMAIL, NUMBER_EMAIL]
+    assert [message.subject for message in mailoutbox if 'Guía: GUIA-8888 — Servientrega' in message.body] == [
+        NUMBER_EMAIL.format(order.order_number),
+    ]
+
+
+def test_shipping_for_real_after_a_corrected_mistake_is_told_once(choose_status, pay_online, email_queue, mailoutbox):
+    """Shipped by mistake just after the payment. The next day it goes into production and ships."""
+    order = OrderFactory(tracking_number='GUIA-7777')
+    shipped_at = SHIPPED_AT + timedelta(hours=27)
+    pay_online(order, at=SHIPPED_AT)
+    choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT + timedelta(hours=1))
+    choose_status(order, Order.Status.PAYMENT_CONFIRMED, at=SHIPPED_AT + timedelta(hours=1, minutes=5))
+    run_due_emails(email_queue, at=SHIPPED_AT + timedelta(hours=24))
+    choose_status(order, Order.Status.IN_PRODUCTION, at=SHIPPED_AT + timedelta(hours=25))
+    choose_status(order, Order.Status.SHIPPED, at=shipped_at)
+
+    run_two_days(email_queue, after=shipped_at)
+
+    # Bug it catches: a shipping email lost, or sent twice, because of the mistake of the day before.
+    assert emails_to_the_customer(mailoutbox, order) == [PAYMENT_EMAIL, PRODUCTION_EMAIL, SHIPPING_EMAIL]
+    assert [message.subject for message in mailoutbox if 'Guía: GUIA-7777' in message.body] == [
+        SHIPPING_EMAIL.format(order.order_number),
+    ]
+
+
+def test_customer_told_the_wrong_status_gets_the_right_one(choose_status, email_queue, mailoutbox):
+    """The email saying that the order was on its way had already gone out when it was put back."""
+    order = OrderFactory()
+    put_back_at = SHIPPED_AT + timedelta(minutes=5)
+    choose_status(order, Order.Status.IN_PRODUCTION, at=SHIPPED_AT - timedelta(days=3))
+    choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT)
+    choose_status(order, Order.Status.IN_PRODUCTION, at=put_back_at)
+
+    run_two_days(email_queue, after=put_back_at)
+
+    # Bug it catches: a customer left waiting for a parcel that has not left the shop.
+    assert emails_to_the_customer(mailoutbox, order) == [PRODUCTION_EMAIL, SHIPPING_EMAIL, PRODUCTION_EMAIL]
+
+
+def test_production_that_starts_days_after_a_mistake_is_told(choose_status, email_queue, mailoutbox):
+    """In production by mistake, put back, and in production for real three days later."""
+    order = OrderFactory(status=Order.Status.PAYMENT_CONFIRMED)
+    started_at = SHIPPED_AT + timedelta(days=3)
+    choose_status(order, Order.Status.IN_PRODUCTION, at=SHIPPED_AT)
+    choose_status(order, Order.Status.PAYMENT_CONFIRMED, at=SHIPPED_AT + timedelta(minutes=5))
+    choose_status(order, Order.Status.IN_PRODUCTION, at=started_at)
+
+    run_two_days(email_queue, after=started_at)
+
+    # Bug it catches: a mistake that keeps the customer from hearing when the work really starts.
+    assert emails_to_the_customer(mailoutbox, order) == [PRODUCTION_EMAIL, PRODUCTION_EMAIL]
+
+
+def test_first_production_email_is_kept_when_the_payment_one_left_late(choose_status, email_queue, mailoutbox):
+    """With a slow queue, the order is already in production when its payment email goes out."""
+    order = OrderFactory()
+    late = SHIPPED_AT + timedelta(minutes=10)
+    with patch.object(notification_service.NotificationService, 'notify_status_change'):
+        choose_status(order, Order.Status.PAYMENT_CONFIRMED, at=SHIPPED_AT)
+        choose_status(order, Order.Status.IN_PRODUCTION, at=SHIPPED_AT + timedelta(minutes=1))
+    with freeze_time(late):
+        tasks.send_order_confirmation_email.call_local(order.id)
+        tasks.send_production_started_email.call_local(order.id)
+
+    run_two_days(email_queue, after=late)
+
+    # Bug it catches: news that never went out, taken for something that the customer already knew.
+    assert emails_to_the_customer(mailoutbox, order) == [PAYMENT_EMAIL, PRODUCTION_EMAIL]
 
 
 def test_choosing_the_same_status_twice_queues_nothing_for_tomorrow(choose_status, email_queue, mailoutbox):
@@ -238,8 +495,11 @@ def test_number_saved_before_shipping_travels_in_the_shipping_email(
     order = OrderFactory(status=Order.Status.IN_PRODUCTION)
     save_tracking_number(order, 'GUIA-8888', at=SHIPPED_AT)
     choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT + timedelta(minutes=2))
+    assert email_queue.scheduled() == []
 
-    # Bug it catches: a tracking number sent for a parcel that has not left yet.
+    run_two_days(email_queue, after=SHIPPED_AT + timedelta(minutes=2))
+
+    # Bug it catches: a tracking number sent for a parcel that has not left yet, or sent twice.
     assert [message.subject for message in mailoutbox] == [f'Tu peluche {order.order_number} está en camino 🚚']
     assert 'Guía: GUIA-8888 — Servientrega' in mailoutbox[0].body
 
