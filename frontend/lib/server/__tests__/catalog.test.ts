@@ -96,6 +96,23 @@ describe('the catalog that the server reads', () => {
     expect(log.mock.calls).toEqual([[`[catalog] ${LOCAL}/api/peluches/: fetch failed (ECONNREFUSED)`]])
   })
 
+  it('is asked for once by the pages that open at the same time', async () => {
+    const store = openStore(PUBLISHED, { '': answer(200, [osito, conejo]) })
+
+    const pages = await Promise.all(['osito-coral', 'conejo-nube'].map((slug) => findPeluch(slug)))
+
+    expect(pages).toEqual([{ status: 'found', peluch: osito }, { status: 'found', peluch: conejo }])
+    expect(store).toHaveBeenCalledTimes(1)
+  })
+
+  it('is asked for again after a failure', async () => {
+    openStore(PUBLISHED, { '': answer(500) })
+    await listPeluches()
+    openStore(PUBLISHED, { '': answer(200, [osito]) })
+
+    expect(await listPeluches()).toEqual([osito])
+  })
+
   it('is saved for ten minutes', async () => {
     const store = openStore(PUBLISHED, { '': answer(200, [osito]) })
 

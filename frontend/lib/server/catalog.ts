@@ -33,11 +33,7 @@ function reportFailure(url: string, error: unknown): void {
   console.error(`[catalog] ${url}: ${message}${cause?.code ? ` (${cause.code})` : ''}`)
 }
 
-/**
- * Every product on sale, or null when the store does not answer. All the pages and the site map share one saved
- * answer, so a crawler that visits every product costs the store a single request.
- */
-export const listPeluches = cache(async (): Promise<Peluch[] | null> => {
+async function askForList(): Promise<Peluch[] | null> {
   const url = `${catalogOrigin()}/api/peluches/`
   try {
     const response = await ask(url)
@@ -48,7 +44,19 @@ export const listPeluches = cache(async (): Promise<Peluch[] | null> => {
     reportFailure(url, error)
     return null
   }
-})
+}
+
+let listOnItsWay: Promise<Peluch[] | null> | undefined
+
+/**
+ * Every product on sale, or null when the store does not answer. All the pages and the site map share one saved
+ * answer, and while it is on its way the visits that arrive wait for it: a crawler that opens every product at once
+ * costs the store a single request.
+ */
+export function listPeluches(): Promise<Peluch[] | null> {
+  listOnItsWay ??= askForList().finally(() => { listOnItsWay = undefined })
+  return listOnItsWay
+}
 
 /**
  * The product of a page. Only a 404 means that it does not exist: any other failure is 'unavailable', so a slow or
