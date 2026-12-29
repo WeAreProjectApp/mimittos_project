@@ -9,6 +9,7 @@ Tasks:
 - send_order_confirmation_email: Email al cliente al confirmar pago
 - send_production_started_email: Email al cliente al iniciar producción
 - send_order_shipped_email: Email al cliente al despachar
+- send_tracking_number_email: Email al cliente con la guía cargada o corregida después de despachar
 - send_new_order_admin_alert: Email a Jimmy con nuevo pedido
 - send_payments_unavailable_alert: Email a la tienda si quizá no se puede pagar
 - check_unattended_orders: Alerta pedidos sin atender >24h
@@ -229,6 +230,7 @@ def _send_or_hold(
     from base_feature_app.models import Order
     from base_feature_app.services.notification_service import automated_email_wait
 
+    read_at = timezone.now()  # Before reading it: what is saved from here on may not be in the email.
     order = Order.objects.filter(id=order_id).first()
     if order is None:
         order_logger.warning('Order %s not found for %s email.', order_id, label)
@@ -247,7 +249,7 @@ def _send_or_hold(
         task.schedule((order_id,), {'previous_email_at': order.last_automated_email_at}, delay=wait.total_seconds())
         order_logger.info('Order %s: its %s email was held for %s.', order_id, label, wait)
         return
-    notify(order)
+    notify(order, read_at=read_at)
 
 
 @db_task()
@@ -281,6 +283,25 @@ def send_order_shipped_email(order_id: int, previous_email_at: datetime | None =
         previous_email_at=previous_email_at, notify=NotificationService.notify_order_shipped,
         label='shipped',
     )
+
+
+@db_task()
+def send_tracking_number_email(order_id: int, saved_at: datetime):
+    """Send the tracking number that the shop saved, or corrected, after shipping the order.
+
+    An email that read the order after the number was saved already carries it, so it is not repeated.
+    """
+    from base_feature_app.models import Order
+    from base_feature_app.services.notification_service import NotificationService
+    read_at = timezone.now()  # Before reading it: a correction saved from here on may not be in the email.
+    order = Order.objects.filter(id=order_id, status=Order.Status.SHIPPED).first()
+    if order is None:
+        order_logger.info('Order %s is no longer on its way: its tracking email was dropped.', order_id)
+        return
+    if order.last_automated_email_at and order.last_automated_email_at > saved_at:
+        order_logger.info('Order %s: another email already carried its tracking number.', order_id)
+        return
+    NotificationService.notify_order_shipped(order, number_added=True, read_at=read_at)
 
 
 @db_task()
