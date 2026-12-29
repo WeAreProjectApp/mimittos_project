@@ -15,8 +15,9 @@ export default defineConfig({
       timeout: 300_000,
     },
     {
+      // By its number: until the script runs, the name still leads to the real site.
       command: 'bash ../scripts/ci/rehearsal-front.sh',
-      url: 'https://mimittos.com/api/health/',
+      url: 'https://127.0.0.1/api/health/',
       ignoreHTTPSErrors: true,
       timeout: 300_000,
     },
