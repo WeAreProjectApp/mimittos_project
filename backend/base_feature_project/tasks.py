@@ -218,15 +218,38 @@ def silk_reports_cleanup():
 # PELUCHELANDIA — EMAIL NOTIFICATION TASKS
 # ============================================================================
 
+def _tells_nothing_new(order, status: str) -> bool:
+    """Say if the order went back to a status whose email the customer does not need again.
+
+    The shop chooses the wrong status and then puts the right one back. The last email said
+    the status that the order had when it went out, and the history of the order knows it.
+    """
+    from base_feature_app.models import Order
+
+    changes = order.status_history.order_by('-changed_at', '-pk')
+    if not changes.filter(previous_status=status).exists():
+        return False  # The order is here for the first time.
+    if status == Order.Status.PAYMENT_CONFIRMED:
+        return True  # Read twice, it looks like a second charge.
+    before_the_email = changes.filter(changed_at__lte=order.last_automated_email_at)
+    if before_the_email.values_list('new_status', flat=True).first() != status:
+        return False  # The customer was told something else, and this email puts it right.
+    if status != Order.Status.SHIPPED or not order.tracking_number:
+        return True
+    # A number saved before shipping again may be new, and no email has said it.
+    return changes.first().previous_status in (Order.Status.DELIVERED, Order.Status.CANCELLED)
+
+
 def _send_or_hold(
     task, order_id: int, *, status: str, previous_email_at: datetime | None, notify, label: str,
 ) -> None:
     """Send a status email, or queue it again for when the order can receive it.
 
     An order gets at most one automated email a day. The one that comes too soon waits
-    for its turn, and keeps when the email before it went out. A held email is dropped in
-    two cases: the order has moved on, so what it says is no longer true, or another email
-    went out while it waited. That one said the same, or the newer status has its own task.
+    for its turn, and keeps when the email before it went out, unless it tells nothing new.
+    A held email is dropped in two cases: the order has moved on, so what it says is no
+    longer true, or another email went out while it waited. That one said the same, or the
+    newer status has its own task.
     """
     from base_feature_app.models import Order
     from base_feature_app.services.notification_service import automated_email_wait
@@ -247,6 +270,9 @@ def _send_or_hold(
             return
     wait = automated_email_wait(order)
     if wait:
+        if _tells_nothing_new(order, status):
+            order_logger.info('Order %s is back where it was: its %s email was dropped.', order_id, label)
+            return
         task.schedule((order_id,), {'previous_email_at': order.last_automated_email_at}, delay=wait.total_seconds())
         order_logger.info('Order %s: its %s email was held for %s.', order_id, label, wait)
         return

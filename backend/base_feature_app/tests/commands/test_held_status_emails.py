@@ -152,6 +152,113 @@ def test_correcting_a_status_does_not_repeat_the_shipping_email(choose_status, e
     assert [message.subject for message in mailoutbox] == [f'Tu peluche {order.order_number} está en camino 🚚']
 
 
+@pytest.mark.parametrize(('right', 'mistake', 'number', 'subject'), [
+    pytest.param(
+        Order.Status.PAYMENT_CONFIRMED, Order.Status.IN_PRODUCTION, '',
+        '¡Tu pedido {} está confirmado! 🧸', id='paid',
+    ),
+    pytest.param(
+        Order.Status.IN_PRODUCTION, Order.Status.SHIPPED, 'GUIA-7777',
+        'Tu peluche {} está en producción 🐻', id='in-production',
+    ),
+    pytest.param(
+        Order.Status.SHIPPED, Order.Status.DELIVERED, 'GUIA-7777',
+        'Tu peluche {} está en camino 🚚', id='shipped-then-delivered',
+    ),
+    pytest.param(
+        Order.Status.SHIPPED, Order.Status.CANCELLED, 'GUIA-7777',
+        'Tu peluche {} está en camino 🚚', id='shipped-then-cancelled',
+    ),
+    pytest.param(
+        Order.Status.SHIPPED, Order.Status.IN_PRODUCTION, '',
+        'Tu peluche {} está en camino 🚚', id='shipped-without-a-number',
+    ),
+])
+def test_putting_the_right_status_back_does_not_repeat_its_email(
+    choose_status, email_queue, mailoutbox, right, mistake, number, subject,
+):
+    """Its email had already gone out when someone chose the wrong status and put it back the same day."""
+    order = OrderFactory(tracking_number=number)
+    choose_status(order, right, at=SHIPPED_AT)
+    choose_status(order, mistake, at=SHIPPED_AT + timedelta(hours=1))
+    choose_status(order, right, at=SHIPPED_AT + timedelta(hours=1, minutes=5))
+
+    run_due_emails(email_queue, at=SHIPPED_AT + timedelta(hours=24))
+    run_due_emails(email_queue, at=SHIPPED_AT + timedelta(hours=48))
+
+    # Bug it catches: a customer who reads twice that the payment went through, and fears a second charge.
+    assert [message.subject for message in mailoutbox] == [subject.format(order.order_number)]
+
+
+def test_payment_email_is_not_repeated_when_the_mistake_was_emailed(choose_status, email_queue, mailoutbox):
+    """Days after the payment, the order is put in production by mistake, and the customer is told at once."""
+    order = OrderFactory()
+    choose_status(order, Order.Status.PAYMENT_CONFIRMED, at=SHIPPED_AT - timedelta(days=3))
+    choose_status(order, Order.Status.IN_PRODUCTION, at=SHIPPED_AT)
+    choose_status(order, Order.Status.PAYMENT_CONFIRMED, at=SHIPPED_AT + timedelta(minutes=5))
+
+    run_due_emails(email_queue, at=SHIPPED_AT + timedelta(hours=24))
+
+    # Bug it catches: "tu pago fue procesado" again, days after paying once.
+    assert [message.subject for message in mailoutbox] == [
+        f'¡Tu pedido {order.order_number} está confirmado! 🧸',
+        f'Tu peluche {order.order_number} está en producción 🐻',
+    ]
+
+
+def test_customer_told_the_wrong_status_gets_the_right_one(choose_status, email_queue, mailoutbox):
+    """The email saying that the order was on its way had already gone out when it was put back."""
+    order = OrderFactory()
+    choose_status(order, Order.Status.IN_PRODUCTION, at=SHIPPED_AT - timedelta(days=3))
+    choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT)
+    choose_status(order, Order.Status.IN_PRODUCTION, at=SHIPPED_AT + timedelta(minutes=5))
+
+    run_due_emails(email_queue, at=SHIPPED_AT + timedelta(hours=24))
+
+    # Bug it catches: a customer left waiting for a parcel that has not left the shop.
+    assert [message.subject for message in mailoutbox] == [
+        f'Tu peluche {order.order_number} está en producción 🐻',
+        f'Tu peluche {order.order_number} está en camino 🚚',
+        f'Tu peluche {order.order_number} está en producción 🐻',
+    ]
+
+
+def test_number_saved_while_the_order_was_put_back_reaches_the_customer(
+    choose_status, save_tracking_number, email_queue, mailoutbox,
+):
+    """Shipped without its number, put back to save it and shipped again, all in the same day."""
+    order = OrderFactory(status=Order.Status.IN_PRODUCTION)
+    choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT)
+    choose_status(order, Order.Status.IN_PRODUCTION, at=SHIPPED_AT + timedelta(minutes=5))
+    save_tracking_number(order, 'GUIA-8888', at=SHIPPED_AT + timedelta(minutes=10))
+    choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT + timedelta(minutes=15))
+
+    run_due_emails(email_queue, at=SHIPPED_AT + timedelta(hours=24))
+
+    # Bug it catches: a shipping email taken for a repeated one, with a number that nobody had said.
+    assert ['GUIA-8888' in message.body for message in mailoutbox] == [False, True]
+
+
+def test_first_production_email_is_kept_when_the_payment_one_left_late(choose_status, email_queue, mailoutbox):
+    """With a slow queue, the order is already in production when its payment email goes out."""
+    order = OrderFactory()
+    with patch.object(notification_service.NotificationService, 'notify_status_change'):
+        choose_status(order, Order.Status.PAYMENT_CONFIRMED, at=SHIPPED_AT)
+        choose_status(order, Order.Status.IN_PRODUCTION, at=SHIPPED_AT + timedelta(minutes=1))
+    late = SHIPPED_AT + timedelta(minutes=10)
+    with freeze_time(late):
+        tasks.send_order_confirmation_email.call_local(order.id)
+        tasks.send_production_started_email.call_local(order.id)
+
+    run_due_emails(email_queue, at=late + timedelta(hours=24))
+
+    # Bug it catches: news that never went out, taken for something the customer already knew.
+    assert [message.subject for message in mailoutbox] == [
+        f'¡Tu pedido {order.order_number} está confirmado! 🧸',
+        f'Tu peluche {order.order_number} está en producción 🐻',
+    ]
+
+
 def test_choosing_the_same_status_twice_queues_nothing_for_tomorrow(choose_status, email_queue, mailoutbox):
     """Picking "Despachado" twice in the panel sends one email, not one today and another tomorrow."""
     order = OrderFactory(status=Order.Status.IN_PRODUCTION)
