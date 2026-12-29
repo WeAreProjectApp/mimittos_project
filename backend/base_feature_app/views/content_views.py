@@ -15,6 +15,7 @@ from rest_framework.response import Response
 
 from base_feature_app.models import SiteContent
 from base_feature_app.serializers.analytics import SiteContentSerializer
+from base_feature_app.utils.photo_background import on_white
 from base_feature_app.utils.photo_orientation import apply_turn, read_turn
 
 _IMG_MAX = 1400
@@ -74,7 +75,7 @@ def hero_image_upload(request):
     try:
         img = PILImage.open(file)
         turn = read_turn(img)
-        img = img.convert('RGB')
+        img = on_white(img)
         w, h = img.size
         if w > _IMG_MAX or h > _IMG_MAX:
             ratio = min(_IMG_MAX / w, _IMG_MAX / h)
