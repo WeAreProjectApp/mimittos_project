@@ -125,7 +125,8 @@ export default function PeluchDetailPage() {
     if (!slug) return
     Promise.all([
       peluchService.getPeluchBySlug(slug),
-      peluchService.getReviews(slug),
+      // Reviews are extra: without them the plush can still be seen and bought.
+      peluchService.getReviews(slug).catch(() => []),
     ])
       .then(([p, r]) => {
         setPeluch(p)
