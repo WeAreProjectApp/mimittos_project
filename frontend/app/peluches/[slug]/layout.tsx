@@ -1,31 +1,11 @@
 import type { Metadata } from 'next'
 import Script from 'next/script'
 
-const SITE_URL = 'https://mimittos.com'
-const BACKEND_ORIGIN = process.env.NEXT_PUBLIC_BACKEND_ORIGIN ?? 'https://mimittos.com'
+import { findPeluch, SITE_URL } from '@/lib/server/catalog'
+import type { Peluch } from '@/lib/types'
 
-type PeluchDetailLite = {
-  slug: string
-  title: string
-  lead_description?: string
-  min_price?: number | null
-  discounted_min_price?: number | null
-  discount_pct?: number
-  badge?: string
-  category_name?: string
-  available_colors?: { id: number; name: string; preview_url?: string | null }[]
-  gallery_urls?: string[]
-  is_featured?: boolean
-}
-
-async function fetchPeluch(slug: string): Promise<PeluchDetailLite | null> {
-  try {
-    const res = await fetch(`${BACKEND_ORIGIN}/api/peluches/${slug}/`, { next: { revalidate: 600 } })
-    if (!res.ok) return null
-    return (await res.json()) as PeluchDetailLite
-  } catch {
-    return null
-  }
+function coverOf(p: Peluch): string {
+  return p.available_colors?.[0]?.preview_url || p.gallery_urls?.[0] || '/mimittos/logo-dark-big.png'
 }
 
 function trim(text: string, max: number): string {
@@ -35,26 +15,28 @@ function trim(text: string, max: number): string {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params
-  const p = await fetchPeluch(slug)
-  if (!p) {
-    return { title: 'Peluche no encontrado', robots: { index: false, follow: true } }
-  }
+  const lookup = await findPeluch(slug)
+  // In every case: without its own address, the page inherits the one of the home page as its official version.
+  const alternates = { canonical: `/peluches/${slug}` }
 
+  if (lookup.status === 'missing') {
+    return { title: 'Peluche no encontrado', alternates, robots: { index: false, follow: true } }
+  }
+  if (lookup.status === 'unavailable') return { alternates }
+
+  const p = lookup.peluch
   const title = `${p.title} — Peluche artesanal personalizable`
   const rawDesc =
     (typeof p.lead_description === 'string' && p.lead_description) ||
     `Conoce el peluche ${p.title} de MIMITTOS: hecho a mano en Colombia, personalizable en tamaño, color, huella y audio.`
   const description = trim(rawDesc.replace(/\s+/g, ' ').trim(), 160)
 
-  const cover =
-    p.available_colors?.[0]?.preview_url ||
-    p.gallery_urls?.[0] ||
-    '/mimittos/logo-dark-big.png'
+  const cover = coverOf(p)
 
   return {
     title,
     description,
-    alternates: { canonical: `/peluches/${p.slug}` },
+    alternates,
     openGraph: {
       title: `${p.title} · MIMITTOS`,
       description,
@@ -79,16 +61,13 @@ export default async function PeluchLayout({
   params: Promise<{ slug: string }>
 }) {
   const { slug } = await params
-  const p = await fetchPeluch(slug)
+  const lookup = await findPeluch(slug)
 
   let productJsonLd: Record<string, unknown> | null = null
   let breadcrumbJsonLd: Record<string, unknown> | null = null
 
-  if (p) {
-    const cover =
-      p.available_colors?.[0]?.preview_url ||
-      p.gallery_urls?.[0] ||
-      `${SITE_URL}/mimittos/logo-dark-big.png`
+  if (lookup.status === 'found') {
+    const p = lookup.peluch
     const price = p.discounted_min_price ?? p.min_price ?? null
 
     productJsonLd = {
@@ -96,7 +75,7 @@ export default async function PeluchLayout({
       '@type': 'Product',
       name: p.title,
       description: (typeof p.lead_description === 'string' && p.lead_description) || `Peluche artesanal MIMITTOS: ${p.title}`,
-      image: cover,
+      image: new URL(coverOf(p), SITE_URL).href,
       brand: { '@type': 'Brand', name: 'MIMITTOS' },
       category: p.category_name || 'Peluches artesanales',
       url: `${SITE_URL}/peluches/${p.slug}`,
