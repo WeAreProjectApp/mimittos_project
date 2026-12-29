@@ -33,13 +33,13 @@ function reportFailure(url: string, error: unknown): void {
   console.error(`[catalog] ${url}: ${message}${cause?.code ? ` (${cause.code})` : ''}`)
 }
 
-async function askForList(): Promise<Peluch[] | null> {
-  const url = `${catalogOrigin()}/api/peluches/`
+async function askForList<T>(name: string): Promise<T[] | null> {
+  const url = `${catalogOrigin()}/api/${name}/`
   try {
     const response = await ask(url)
-    const peluches = response.ok ? await response.json() : null
-    if (!Array.isArray(peluches)) throw new Error(`status ${response.status} without a list of products`)
-    return peluches
+    const list = response.ok ? await response.json() : null
+    if (!Array.isArray(list)) throw new Error(`status ${response.status} without a list`)
+    return list
   } catch (error) {
     reportFailure(url, error)
     return null
@@ -54,8 +54,14 @@ let listOnItsWay: Promise<Peluch[] | null> | undefined
  * costs the store a single request.
  */
 export function listPeluches(): Promise<Peluch[] | null> {
-  listOnItsWay ??= askForList().finally(() => { listOnItsWay = undefined })
+  listOnItsWay ??= askForList<Peluch>('peluches').finally(() => { listOnItsWay = undefined })
   return listOnItsWay
+}
+
+/** Whether the blog has something to read. Only an empty list says no: a store that does not answer hides nothing. */
+export async function hasBlogs(): Promise<boolean> {
+  const blogs = await askForList('blogs')
+  return blogs === null || blogs.length > 0
 }
 
 /**

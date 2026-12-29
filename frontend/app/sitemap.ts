@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next'
 
-import { listPeluches, SITE_URL } from '@/lib/server/catalog'
+import { hasBlogs, listPeluches, SITE_URL } from '@/lib/server/catalog'
 
 // Written on every request, from the saved list of products. Written once while the site is built, a store that did
 // not answer in that moment would leave the products out of it.
@@ -18,13 +18,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/terms`, lastModified: now, changeFrequency: 'yearly', priority: 0.3 },
   ]
 
-  const peluches = (await listPeluches()) ?? []
-  const peluchEntries: MetadataRoute.Sitemap = peluches.map((p) => ({
+  const [peluches, withBlog] = await Promise.all([listPeluches(), hasBlogs()])
+  const pages = withBlog ? staticEntries : staticEntries.filter(({ url }) => url !== `${SITE_URL}/blogs`)
+  const peluchEntries: MetadataRoute.Sitemap = (peluches ?? []).map((p) => ({
     url: `${SITE_URL}/peluches/${p.slug}`,
     lastModified: now,
     changeFrequency: 'weekly',
     priority: 0.8,
   }))
 
-  return [...staticEntries, ...peluchEntries]
+  return [...pages, ...peluchEntries]
 }

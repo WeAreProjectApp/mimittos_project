@@ -34,6 +34,12 @@ describe('the site map', () => {
     ])
   })
 
+  it('leaves the blog out while it has no entries', async () => {
+    openStore(PUBLISHED, { '': answer(200, []) }, answer(200, []))
+
+    expect(await listedPages()).toEqual(fixedPages.filter((page) => page !== `${PUBLISHED}/blogs`))
+  })
+
   it('keeps the fixed pages when the store does not answer', async () => {
     openStore(PUBLISHED, { '': answer(500) })
 
