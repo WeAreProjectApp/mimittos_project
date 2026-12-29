@@ -7,6 +7,7 @@ import { peluchService } from '@/lib/services/peluchService'
 import { peluchAdminService } from '@/lib/services/peluchAdminService'
 import { globalPresetService } from '@/lib/services/globalPresetService'
 import { buildColorImpact, buildSizeImpact, confirmDangerousDelete, notifyDeleteError } from '@/lib/utils/confirmDelete'
+import { peluchSaveErrorMessage } from '@/lib/utils/peluchSaveError'
 import { useColorImageUpload, type ColorGalleryItem } from '@/lib/hooks/useColorImageUpload'
 import type { Category, GlobalColor, GlobalSize, PeluchDetail } from '@/lib/types'
 
@@ -422,8 +423,7 @@ export function PeluchForm({ existing }: Props) {
       }
       router.push('/backoffice/peluches')
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: unknown } })?.response?.data
-      setError(msg ? JSON.stringify(msg) : 'No se pudo guardar el peluche.')
+      setError(peluchSaveErrorMessage(err))
     } finally {
       setSaving(false)
     }
