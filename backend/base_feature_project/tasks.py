@@ -218,6 +218,30 @@ def silk_reports_cleanup():
 # PELUCHELANDIA — EMAIL NOTIFICATION TASKS
 # ============================================================================
 
+def _was_put_back(order, status: str) -> bool:
+    """Say if the order only went back to a status after a mistake, so its email has nothing new to tell."""
+    from base_feature_app.models import Order
+    from base_feature_app.services.notification_service import COOLDOWN_HOURS, automated_email_wait
+
+    if order.last_automated_email_at is None:
+        return False
+    changes = order.status_history.order_by('-pk')
+    back = changes.filter(new_status=status).first()
+    left = back and changes.filter(previous_status=status, pk__lt=back.pk).first()
+    if not left:
+        return False  # The order is here for the first time.
+    if status == Order.Status.PAYMENT_CONFIRMED:
+        # Read twice, this email looks like a second charge. A payment that comes in has nobody behind it.
+        was_paid = back.previous_status in (Order.Status.IN_PRODUCTION, Order.Status.SHIPPED, Order.Status.DELIVERED)
+        soon = back.changed_at - left.changed_at < timedelta(hours=COOLDOWN_HOURS)
+        return back.changed_by_id is not None and (was_paid or soon)
+    if not automated_email_wait(order):
+        return False  # A day later it is news again.
+    # The last email said the status that the order had when it went out.
+    told = changes.filter(changed_at__lte=order.last_automated_email_at).values_list('new_status', flat=True).first()
+    return told == status
+
+
 def _send_or_hold(
     task, order_id: int, *, status: str, previous_email_at: datetime | None, notify, label: str,
 ) -> None:
@@ -227,6 +251,7 @@ def _send_or_hold(
     for its turn, and keeps when the email before it went out. A held email is dropped in
     two cases: the order has moved on, so what it says is no longer true, or another email
     went out while it waited. That one said the same, or the newer status has its own task.
+    The email of a status that was only put back is not even held.
     """
     from base_feature_app.models import Order
     from base_feature_app.services.notification_service import automated_email_wait
@@ -245,6 +270,9 @@ def _send_or_hold(
         if order.last_automated_email_at and order.last_automated_email_at > previous_email_at:
             order_logger.info('Order %s got another email: its held %s one was dropped.', order_id, label)
             return
+    elif _was_put_back(order, status):
+        order_logger.info('Order %s is back where it was: its %s email was dropped.', order_id, label)
+        return
     wait = automated_email_wait(order)
     if wait:
         task.schedule((order_id,), {'previous_email_at': order.last_automated_email_at}, delay=wait.total_seconds())
