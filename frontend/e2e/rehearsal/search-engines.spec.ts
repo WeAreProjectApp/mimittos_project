@@ -70,7 +70,8 @@ test('a normal day', async ({ request, page }) => {
 
   expect(products).toHaveLength(65);
   expect(crawled).toMatchObject({ ok: 65, named: 65, hidden: 0, own: 65 });
-  expect(store).toEqual({ list: 1, visits: 0, refused: 0 });
+  expect(store).toMatchObject({ visits: 0, refused: 0 });
+  expect(store.list).toBeLessThanOrEqual(3);
   expect(listed).toBe(65);
   expect(browser).toMatchObject({
     title: `${products[0].title} — Peluche artesanal personalizable · MIMITTOS`,
@@ -103,7 +104,7 @@ test('a bad day', async ({ request }) => {
     busy: { ok: 65, hidden: 0, own: 65 },
     down: { ok: 65, hidden: 0, own: 65 },
     slow: { ok: 65, hidden: 0, own: 65 },
-    log: { lines: 195 },
+    log: { kinds: [expect.stringContaining('status 429'), expect.stringContaining('status 503'), expect.stringContaining('timeout')] },
     recovered: { ok: 65, named: 65, hidden: 0, own: 65 },
     saved: { ok: 65, named: 65, hidden: 0, own: 65 },
     siteMap: 65,

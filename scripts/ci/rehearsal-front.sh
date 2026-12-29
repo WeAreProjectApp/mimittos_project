@@ -9,11 +9,15 @@ mkdir -p "$D"
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=mimittos.com -addext subjectAltName=DNS:mimittos.com \
   -keyout "$D/key.pem" -out "$D/cert.pem" 2> /dev/null
 echo '127.0.0.1 mimittos.com' | sudo tee -a /etc/hosts > /dev/null
+# Without root the test runner can stop it at the end.
+sudo sysctl -q -w net.ipv4.ip_unprivileged_port_start=443
 cat > "$D/nginx.conf" <<'CONF'
 pid /tmp/rehearsal/nginx.pid;
 error_log /tmp/rehearsal/error.log;
 events { worker_connections 1024; }
 http {
+  client_body_temp_path /tmp/rehearsal/body; proxy_temp_path /tmp/rehearsal/proxy; fastcgi_temp_path /tmp/rehearsal/fastcgi;
+  uwsgi_temp_path /tmp/rehearsal/uwsgi; scgi_temp_path /tmp/rehearsal/scgi;
   log_format who '$request_method $request_uri $status $http_user_agent';
   access_log /tmp/rehearsal/access.log who;
   limit_req_zone $binary_remote_addr zone=store:1m rate=4r/s;
@@ -36,4 +40,4 @@ http {
 CONF
 node -e 'require("net").createServer(() => {}).listen(8009, "127.0.0.1")' &
 echo ready > "$D/ready"
-exec sudo /usr/sbin/nginx -c "$D/nginx.conf" -g 'daemon off;'
+exec /usr/sbin/nginx -e "$D/error.log" -c "$D/nginx.conf" -g 'daemon off;'
