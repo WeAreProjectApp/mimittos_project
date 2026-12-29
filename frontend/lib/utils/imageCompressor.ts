@@ -29,7 +29,11 @@ async function encodeUnderTarget(img: HTMLImageElement, maxDim: number): Promise
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(img.width * ratio)
   canvas.height = Math.round(img.height * ratio)
-  canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
+  const ctx = canvas.getContext('2d')!
+  // A JPEG has no transparency: without a background, a cut-out photo comes out on black.
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
   for (const quality of QUALITY_STEPS) {
     const blob = await toJpegBlob(canvas, quality)
     if (blob && blob.size <= TARGET_BYTES) return blob
