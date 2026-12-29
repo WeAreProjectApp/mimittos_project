@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import ForgotPasswordPage from '../page';
 import { useAuthStore } from '../../../lib/stores/authStore';
@@ -31,6 +31,13 @@ const submitEmail = () => {
 const advanceToCodeStep = async () => {
   submitEmail();
   await screen.findByPlaceholderText('000000');
+};
+
+// Each second schedules the next one, so they pass one by one.
+const waitOutCooldown = async () => {
+  for (let second = 0; second < 60; second += 1) {
+    await act(async () => { jest.advanceTimersByTime(1_000); });
+  }
 };
 
 describe('ForgotPasswordPage', () => {
@@ -81,6 +88,28 @@ describe('ForgotPasswordPage', () => {
     submitEmail();
 
     expect(await screen.findByText('Error al enviar el código')).toBeInTheDocument();
+  });
+
+  it.each([
+    { reason: 'the limit of codes', failure: { response: { data: { error: 'Has alcanzado el límite de intentos o envíos.' } } }, message: 'Has alcanzado el límite de intentos o envíos.' },
+    { reason: 'a lost connection', failure: new Error('Network Error'), message: 'No pudimos reenviar el código. Intenta de nuevo.' },
+  ])('says that no other code was sent because of $reason', async ({ failure, message }) => {
+    // Fails if someone keeps waiting for a code that was never sent, or if impatient taps use up the allowed ones.
+    jest.useFakeTimers();
+    setAuthStoreState({
+      sendPasswordResetCode: jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(failure),
+      resetPassword: jest.fn(),
+    });
+    render(<ForgotPasswordPage />);
+    await advanceToCodeStep();
+    await waitOutCooldown();
+
+    const resend = screen.getByRole('button', { name: 'Reenviar código' });
+    fireEvent.click(resend);
+    expect(resend).toBeDisabled();
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(resend).toBeEnabled();
   });
 
   it('validates password mismatch', async () => {
