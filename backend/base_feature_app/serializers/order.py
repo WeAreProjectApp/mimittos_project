@@ -247,11 +247,16 @@ class OrderItemReadSerializer(serializers.ModelSerializer):
 
 
 class OrderStatusHistorySerializer(serializers.ModelSerializer):
-    changed_by_email = serializers.EmailField(source='changed_by.email', read_only=True)
+    changed_by_email = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderStatusHistory
         fields = ['id', 'previous_status', 'new_status', 'changed_by_email', 'notes', 'changed_at']
+
+    def get_changed_by_email(self, obj) -> str | None:
+        """Tell the staff, and only the staff, who made the change."""
+        reader = getattr(self.context.get('request'), 'user', None)
+        return obj.changed_by.email if obj.changed_by and getattr(reader, 'is_staff', False) else None
 
 
 class WompiTransactionSerializer(serializers.ModelSerializer):
