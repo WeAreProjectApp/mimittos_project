@@ -1,5 +1,5 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { test, expect, type APIRequestContext } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 
 const SITE = 'https://mimittos.com';
 const NEXT = 'http://localhost:3001';
@@ -48,23 +48,40 @@ function linesOfTheSite() {
   return { lines: lines.length, kinds: [...new Set(lines)].slice(0, 6) };
 }
 
+/** Draws a page in a browser that reads only what those rules let a search engine read: the longest that matches decides. */
+async function draw(page: Page, address: string, robots: string) {
+  const rules = [...robots.matchAll(/^(Allow|Disallow): (\S+)$/gm)]
+    .map(([, kind, path]) => ({ allowed: kind === 'Allow', path }))
+    .sort((a, b) => b.path.length - a.path.length);
+  await page.unrouteAll();
+  await page.route(`${SITE}/**`, (route) => {
+    const { pathname } = new URL(route.request().url());
+    return rules.find(({ path }) => pathname.startsWith(path))?.allowed === false ? route.abort() : route.fallback();
+  });
+  await page.goto(address);
+  const heading = page.locator('main h1, main h2').first();
+  await expect(heading).toBeVisible();
+  return {
+    heading: await heading.textContent(),
+    title: await page.title(),
+    robots: await page.locator('meta[name="robots"]').getAttribute('content'),
+    canonical: await page.locator('link[rel="canonical"]').getAttribute('href'),
+    photo: JSON.parse((await page.locator('#product-jsonld').textContent({ timeout: 10_000 }).catch(() => null)) ?? '{}').image,
+  };
+}
+
 test('a normal day', async ({ request, page }) => {
   const products = await productsOf(request);
   const crawled = await crawl(request, products);
   const store = asked();
   const siteMap = await (await request.get(`${SITE}/sitemap.xml`, { headers: BOT })).text();
   const listed = siteMap.split(`${SITE}/peluches/`).length - 1;
-  await page.goto(`${SITE}/peluches/${products[0].slug}`);
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-  const browser = {
-    title: await page.title(),
-    robots: await page.locator('meta[name="robots"]').getAttribute('content'),
-    canonical: await page.locator('link[rel="canonical"]').getAttribute('href'),
-    photo: JSON.parse((await page.locator('#product-jsonld').textContent({ timeout: 10_000 }).catch(() => null)) ?? '{}').image,
-  };
+  const address = `${SITE}/peluches/${products[0].slug}`;
+  const browser = await draw(page, address, await (await request.get(`${SITE}/robots.txt`, { headers: BOT })).text());
+  const withTheOldRules = await draw(page, address, 'Allow: /\nDisallow: /api/\n');
   const unknown = await (await request.get(`${NEXT}/peluches/no-existe`, { headers: BOT })).text();
   report('normal day', {
-    products: products.length, crawled, store, listed, browser, log: linesOfTheSite(),
+    products: products.length, crawled, store, listed, browser, withTheOldRules, log: linesOfTheSite(),
     unknownIsHidden: /<meta name="robots" content="noindex/.test(unknown),
   });
 
@@ -74,6 +91,7 @@ test('a normal day', async ({ request, page }) => {
   expect(store.list).toBeLessThanOrEqual(3);
   expect(listed).toBe(65);
   expect(browser).toMatchObject({
+    heading: products[0].title,
     title: `${products[0].title} — Peluche artesanal personalizable · MIMITTOS`,
     robots: 'index, follow',
     canonical: `${SITE}/peluches/${products[0].slug}`,
