@@ -3,15 +3,16 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import SignUpPage from '../page';
 import { useAuthStore } from '../../../lib/stores/authStore';
+import { api } from '../../../lib/services/http';
 import { useRouter } from 'next/navigation';
 
 jest.mock('react-google-recaptcha', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const React = require('react');
   const MockRecaptcha = React.forwardRef(
-    ({ onChange: _onChange }: { onChange?: (token: string | null) => void }, ref: any) => {
+    ({ onChange: _onChange, sitekey }: { onChange?: (token: string | null) => void; sitekey?: string }, ref: any) => {
       React.useImperativeHandle(ref, () => ({ reset: () => {} }));
-      return <div data-testid="mock-recaptcha" />;
+      return <div data-testid="mock-recaptcha" data-sitekey={sitekey} />;
     },
   );
   MockRecaptcha.displayName = 'MockRecaptcha';
@@ -33,6 +34,7 @@ jest.mock('../../../lib/stores/authStore', () => ({
 
 const mockUseAuthStore = useAuthStore as unknown as jest.Mock;
 const mockUseRouter = useRouter as unknown as jest.Mock;
+const mockApiGet = api.get as unknown as jest.Mock;
 
 const setAuthStoreState = (state: any) => {
   mockUseAuthStore.mockImplementation((selector?: (store: any) => unknown) =>
@@ -153,5 +155,69 @@ describe('SignUpPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /Crear mi cuenta/i }));
 
     expect(await screen.findByText('Error al crear la cuenta')).toBeInTheDocument();
+  });
+
+  it('blames the captcha when the server rejects it on sign up', async () => {
+    const signUp = jest.fn().mockRejectedValue({
+      response: { data: { captcha_token: ['La verificación reCAPTCHA falló.'] } },
+    });
+    setAuthStoreState({ signUp });
+    mockUseRouter.mockReturnValue({ replace: jest.fn() });
+
+    render(<SignUpPage />);
+
+    fireEvent.change(screen.getByPlaceholderText('sofia@ejemplo.com'), { target: { value: 'user@example.com' } });
+    fireEvent.change(screen.getByPlaceholderText('Mínimo 8 caracteres'), { target: { value: 'password123' } });
+    fireEvent.change(screen.getByPlaceholderText('Repite la contraseña'), { target: { value: 'password123' } });
+    acceptTerms();
+    fireEvent.click(screen.getByRole('button', { name: /Crear mi cuenta/i }));
+
+    // Bug it catches: a sign-up that fails without saying that the captcha is the reason.
+    expect(await screen.findByText(/No pudimos comprobar el captcha/)).toBeInTheDocument();
+    expect(screen.queryByText('Error al crear la cuenta')).not.toBeInTheDocument();
+  });
+
+  it('brings the sign-up captcha back when its key had not loaded', async () => {
+    mockApiGet
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce({ data: { site_key: 'test-site-key' } });
+    const signUp = jest.fn().mockRejectedValue({
+      response: { data: { captcha_token: ['La verificación reCAPTCHA falló.'] } },
+    });
+    setAuthStoreState({ signUp });
+    mockUseRouter.mockReturnValue({ replace: jest.fn() });
+
+    render(<SignUpPage />);
+
+    fireEvent.change(screen.getByPlaceholderText('sofia@ejemplo.com'), { target: { value: 'user@example.com' } });
+    fireEvent.change(screen.getByPlaceholderText('Mínimo 8 caracteres'), { target: { value: 'password123' } });
+    fireEvent.change(screen.getByPlaceholderText('Repite la contraseña'), { target: { value: 'password123' } });
+    acceptTerms();
+    fireEvent.click(screen.getByRole('button', { name: /Crear mi cuenta/i }));
+
+    // Bug it catches: a page left without captcha, where nobody can sign up until it is reloaded.
+    expect(await screen.findByTestId('mock-recaptcha')).toHaveAttribute('data-sitekey', 'test-site-key');
+  });
+
+  it('says what to do when the sign-up captcha is pending and cannot be seen', async () => {
+    mockApiGet.mockResolvedValueOnce({ data: { site_key: 'test-site-key' } });
+    setAuthStoreState({ signUp: jest.fn() });
+    mockUseRouter.mockReturnValue({ replace: jest.fn() });
+
+    render(<SignUpPage />);
+
+    expect(await screen.findByTestId('mock-recaptcha')).toHaveAttribute('data-sitekey', 'test-site-key');
+    fireEvent.change(screen.getByPlaceholderText('sofia@ejemplo.com'), { target: { value: 'user@example.com' } });
+    fireEvent.change(screen.getByPlaceholderText('Mínimo 8 caracteres'), { target: { value: 'password123' } });
+    fireEvent.change(screen.getByPlaceholderText('Repite la contraseña'), { target: { value: 'password123' } });
+    acceptTerms();
+    fireEvent.click(screen.getByRole('button', { name: /Crear mi cuenta/i }));
+
+    // Bug it catches: asking to complete a captcha that an ad blocker hides, with no way out.
+    expect(
+      await screen.findByText(
+        'Por favor completa el captcha. Si no lo ves, recarga la página o desactiva el bloqueador de anuncios.',
+      ),
+    ).toBeInTheDocument();
   });
 });
