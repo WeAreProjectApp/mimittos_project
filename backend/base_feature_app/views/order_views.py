@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Prefetch
+from django.db.models.query import prefetch_related_objects
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -95,6 +96,16 @@ def _read_items_prefetch():
     ))
 
 
+def _prefetch_order_detail(order):
+    """Load response relations on the instance returned by the mutation."""
+    prefetch_related_objects(
+        [order],
+        'payment',
+        _read_items_prefetch(),
+        Prefetch('status_history', queryset=OrderStatusHistory.objects.select_related('changed_by')),
+    )
+
+
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def orders_list(request):
@@ -158,6 +169,7 @@ def update_order_status(request, order_number: str):
         changed_by=request.user,
         notes=serializer.validated_data.get('notes', ''),
     )
+    _prefetch_order_detail(order)
     return Response(OrderDetailSerializer(order, context={'request': request}).data)
 
 
@@ -187,4 +199,5 @@ def update_order_tracking(request, order_number: str):
         # Not a `partial`: Django writes the name of the function that failed, and a partial has none.
         transaction.on_commit(lambda: NotificationService.notify_tracking_saved(order), robust=True)
 
+    _prefetch_order_detail(order)
     return Response(OrderDetailSerializer(order, context={'request': request}).data)
