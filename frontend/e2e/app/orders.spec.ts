@@ -82,6 +82,29 @@ test.describe('Orders & Tracking', () => {
     }
   );
 
+  // Bug caught: a momentary problem sends a signed-in customer to sign in again instead of offering another try.
+  test('should load the orders after trying again',
+    { tag: [...ORDERS_LIST_VIEW, '@outcome:failure'] },
+    async ({ page }) => {
+      await setupAuthMocks(page);
+      await page.route('**/api/orders/my/', (route: Route) =>
+        route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({}) })
+      );
+
+      await page.goto('/orders');
+      await expect(page.getByText('No pudimos cargar tus pedidos')).toBeVisible();
+
+      // The server is back.
+      await page.unroute('**/api/orders/my/');
+      await page.route('**/api/orders/my/', (route: Route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([mockOrder]) })
+      );
+      await page.getByRole('button', { name: 'Intentar de nuevo' }).click();
+
+      await expect(page.getByText('PELUCH-TEST-0001')).toBeVisible();
+    }
+  );
+
   test('should show order tracking timeline by order number',
     { tag: [...TRACKING_BY_ORDER_NUMBER] },
     async ({ page }) => {
