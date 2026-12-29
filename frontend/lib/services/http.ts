@@ -2,6 +2,7 @@
 
 import axios, { type InternalAxiosRequestConfig } from 'axios';
 
+import { endsSession } from '@/lib/services/sessionErrors';
 import { clearTokens, getAccessToken, getRefreshToken, setTokens } from '@/lib/services/tokens';
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || process.env.NEXT_PUBLIC_API_URL || '/api').replace(/\/$/, '');
@@ -12,7 +13,11 @@ export const api = axios.create({
 
 type SessionRequestConfig = InternalAxiosRequestConfig & { _retry?: boolean; _authRefreshToken?: string | null };
 
-type RefreshResult = { kind: 'success'; access: string } | { kind: 'failed' } | { kind: 'superseded' };
+type RefreshResult =
+  | { kind: 'success'; access: string }
+  | { kind: 'failed' }
+  | { kind: 'superseded' }
+  | { kind: 'unavailable'; error: unknown };
 let pendingRefresh: { refresh: string; promise: Promise<RefreshResult> } | null = null;
 
 const refreshAccessToken = async (refresh: string): Promise<RefreshResult> => {
@@ -23,8 +28,9 @@ const refreshAccessToken = async (refresh: string): Promise<RefreshResult> => {
     if (!access) return { kind: 'failed' };
     setTokens({ access, refresh });
     return { kind: 'success', access };
-  } catch {
+  } catch (error) {
     if (getRefreshToken() !== refresh) return { kind: 'superseded' };
+    if (!endsSession(error)) return { kind: 'unavailable', error };
     clearTokens();
     return { kind: 'failed' };
   }
@@ -63,6 +69,8 @@ const authorize = (config: SessionRequestConfig, refresh: string | null, access:
   return config;
 };
 
+const SESSION_CHECK_PATH = 'validate_token/';
+
 api.interceptors.request.use((config) => {
   const refresh = getRefreshToken();
   const access = getAccessToken();
@@ -71,7 +79,12 @@ api.interceptors.request.use((config) => {
   if (!refresh || !access || !hasExpired(access)) return authorize(config, refresh, access);
   return renewSession(refresh).then((result) => {
     if (result.kind === 'superseded') throw new Error('The session changed before the request was sent.');
-    return result.kind === 'success' ? authorize(config, refresh, result.access) : authorize(config, null, null);
+    if (result.kind === 'success') return authorize(config, refresh, result.access);
+    if (result.kind === 'failed') return authorize(config, null, null);
+    // The renewal got no answer, so the session is still open and the request leaves as it was.
+    // The session check cannot: the server would answer that the session is over.
+    if (config.url === SESSION_CHECK_PATH) throw result.error;
+    return authorize(config, refresh, access);
   });
 });
 
@@ -93,7 +106,7 @@ api.interceptors.response.use(
 
     const result = await renewSession(refresh);
 
-    if (result.kind === 'superseded') return Promise.reject(error);
+    if (result.kind === 'superseded' || result.kind === 'unavailable') return Promise.reject(error);
     if (result.kind === 'failed') {
       const currentRefresh = getRefreshToken();
       if ((!currentRefresh || currentRefresh === refresh) && typeof window !== 'undefined') {
