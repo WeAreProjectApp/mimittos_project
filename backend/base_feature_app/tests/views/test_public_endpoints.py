@@ -52,7 +52,7 @@ def test_blog_list_success(api_client, blog):
 
 
 @pytest.mark.django_db
-def test_create_sale_validation_error(api_client):
+def test_create_sale_validation_error(admin_client):
     url = reverse('create-sale')
-    response = api_client.post(url, {}, format='json')
+    response = admin_client.post(url, {}, format='json')
     assert response.status_code == status.HTTP_400_BAD_REQUEST
