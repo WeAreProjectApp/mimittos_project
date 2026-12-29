@@ -1,0 +1,23 @@
+# Throwaway rehearsal, never merged. Rows written by the models of the store: today 2 pending, 1 in error and 1 approved,
+# and 1 pending from 8 days ago.
+from datetime import timedelta
+
+from django.utils import timezone
+
+from base_feature_app.models import Order, PaymentAttempt, WompiTransaction
+
+payments = []
+for number in range(1, 5):
+    order = Order.objects.create(
+        order_number=f'REHEARSAL-{number}', customer_email='rehearsal@example.com', customer_name='Rehearsal',
+        address='Calle 1', city='Bogotá', department='Cundinamarca',
+        total_amount=80000, deposit_amount=40000, balance_amount=40000,
+    )
+    payments.append(WompiTransaction.objects.create(order=order, reference=order.order_number, amount_in_cents=4000000))
+
+payments[0].attempts.create(reference='REHEARSAL-1', status='error')
+payments[0].attempts.create(reference='REHEARSAL-1-2', status='pending')
+payments[1].attempts.create(reference='REHEARSAL-2', status='pending')
+payments[2].attempts.create(reference='REHEARSAL-3', status='approved')
+old = payments[3].attempts.create(reference='REHEARSAL-4', status='pending')
+PaymentAttempt.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(days=8))

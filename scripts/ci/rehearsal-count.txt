@@ -1,0 +1,7 @@
+from django.db import connection
+c = connection.cursor()
+c.execute("SET SESSION TRANSACTION READ ONLY")
+c.execute("SELECT status, COUNT(*) FROM base_feature_app_paymentattempt WHERE status IN ('pending','error') AND created_at >= NOW() - INTERVAL 7 DAY GROUP BY status")
+n = dict(c.fetchall())
+print("COBROS_PENDIENTES=%d" % n.get("pending", 0))
+print("COBROS_CON_ERROR=%d" % n.get("error", 0))
