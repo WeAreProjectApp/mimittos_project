@@ -106,13 +106,10 @@ export function useColorImageUpload({ resolveUploadSlug, initialGallery }: UseCo
   const removeImage = useCallback(async (colorSlug: string, key: string) => {
     const item = (colorGallery[colorSlug] ?? []).find((it) => it.key === key)
     if (item?.id != null) {
-      const slug = await resolveUploadSlug(colorSlug)
       try {
+        const slug = await resolveUploadSlug(colorSlug)
         await peluchAdminService.deleteColorImage(slug, colorSlug, item.id)
-      } catch (err: any) {
-        // 404: that photo is no longer there, because of a second click or somebody else. Nothing is left to delete.
-        if (err?.response?.status !== 404) throw err
-      }
+      } catch { /* the image stays out of the gallery regardless */ }
     }
     if (item) {
       URL.revokeObjectURL(item.url)

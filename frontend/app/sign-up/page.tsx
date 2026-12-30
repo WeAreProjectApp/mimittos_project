@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
-import { FormEvent, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { FormEvent, Suspense, useEffect, useRef, useState } from 'react'
 import ReCAPTCHA from 'react-google-recaptcha'
 
 import { useAuthStore } from '@/lib/stores/authStore'
@@ -33,7 +33,6 @@ function SignUpContent() {
   // verify step
   const [code, setCode] = useState('')
   const [resendCooldown, setResendCooldown] = useState(0)
-  const [resending, setResending] = useState(false)
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -52,15 +51,11 @@ function SignUpContent() {
   const pwColor = pwStrength < 2 ? '#E53935' : pwStrength < 3 ? '#FB8C00' : pwStrength < 4 ? '#43A047' : '#2E7D32'
   const meterColors = ['rgba(27,42,74,.1)', 'rgba(27,42,74,.1)', 'rgba(27,42,74,.1)', 'rgba(27,42,74,.1)'].map((_, i) => i < pwStrength ? (pwStrength < 2 ? '#E53935' : pwStrength < 3 ? '#FB8C00' : pwStrength < 4 ? '#FDD835' : '#43A047') : 'rgba(27,42,74,.1)')
 
-  const loadSiteKey = useCallback(() => {
+  useEffect(() => {
     api.get('google-captcha/site-key/')
       .then((res) => setSiteKey(res.data.site_key || ''))
       .catch(() => {})
   }, [])
-
-  useEffect(() => {
-    loadSiteKey()
-  }, [loadSiteKey])
 
   useEffect(() => {
     if (resendCooldown <= 0) return
@@ -89,7 +84,7 @@ function SignUpContent() {
       return
     }
     if (siteKey && !captchaToken) {
-      setError('Por favor completa el captcha. Si no lo ves, recarga la página o desactiva el bloqueador de anuncios.')
+      setError('Por favor completa el captcha')
       setLoading(false)
       return
     }
@@ -106,14 +101,7 @@ function SignUpContent() {
       setStep('verify')
       setResendCooldown(60)
     } catch (err: any) {
-      const data = err.response?.data
-      if (data?.captcha_token) {
-        // The server stopped at the captcha, so it never looked at the form.
-        setError('No pudimos comprobar el captcha. Complétalo e intenta de nuevo. Si no aparece, recarga la página.')
-        if (!siteKey) loadSiteKey()
-      } else {
-        setError(data?.error || 'Error al crear la cuenta')
-      }
+      setError(err.response?.data?.error || 'Error al crear la cuenta')
       recaptchaRef.current?.reset()
       setCaptchaToken(null)
     } finally {
@@ -139,15 +127,11 @@ function SignUpContent() {
 
   const onResend = async () => {
     if (resendCooldown > 0) return
-    setResending(true)
-    setError('')
     try {
       await resendVerification(pendingEmail)
       setResendCooldown(60)
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'No pudimos reenviar el código. Intenta de nuevo.')
-    } finally {
-      setResending(false)
+    } catch {
+      // silently ignore
     }
   }
 
@@ -203,8 +187,8 @@ function SignUpContent() {
             {resendCooldown > 0 ? (
               <span style={{ color: 'var(--gray-warm)' }}>Reenviar en {resendCooldown}s</span>
             ) : (
-              <button onClick={onResend} disabled={resending} style={{ background: 'none', border: 'none', color: 'var(--coral)', fontWeight: 700, cursor: 'pointer', fontSize: 13, padding: 0 }}>
-                {resending ? 'Enviando...' : 'Reenviar código'}
+              <button onClick={onResend} style={{ background: 'none', border: 'none', color: 'var(--coral)', fontWeight: 700, cursor: 'pointer', fontSize: 13, padding: 0 }}>
+                Reenviar código
               </button>
             )}
           </p>
