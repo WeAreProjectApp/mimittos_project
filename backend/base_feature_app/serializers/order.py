@@ -247,23 +247,11 @@ class OrderItemReadSerializer(serializers.ModelSerializer):
 
 
 class OrderStatusHistorySerializer(serializers.ModelSerializer):
-    changed_by_email = serializers.SerializerMethodField()
-    notes = serializers.SerializerMethodField()
+    changed_by_email = serializers.EmailField(source='changed_by.email', read_only=True)
 
     class Meta:
         model = OrderStatusHistory
         fields = ['id', 'previous_status', 'new_status', 'changed_by_email', 'notes', 'changed_at']
-
-    def _for_staff(self, value: str | None) -> str | None:
-        """Give a value to the staff, and nothing to the owner of the order."""
-        reader = getattr(self.context.get('request'), 'user', None)
-        return value if getattr(reader, 'is_staff', False) else None
-
-    def get_changed_by_email(self, obj) -> str | None:
-        return self._for_staff(obj.changed_by.email if obj.changed_by else None)
-
-    def get_notes(self, obj) -> str | None:
-        return self._for_staff(obj.notes)
 
 
 class WompiTransactionSerializer(serializers.ModelSerializer):

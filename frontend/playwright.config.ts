@@ -39,8 +39,6 @@ export default defineConfig({
       env: {
         NEXT_PUBLIC_WOMPI_API_URL: 'https://sandbox.wompi.co/v1',
         NEXT_PUBLIC_WOMPI_PUBLIC_KEY: 'pub_test_e2e',
-        // The server reads the catalog at run time: here from the seeded backend, never from the published site.
-        CATALOG_API_ORIGIN: 'http://127.0.0.1:8000',
       },
     },
   ],

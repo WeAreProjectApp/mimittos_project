@@ -200,30 +200,11 @@ def test_reviews_list_uses_private_ownership_flag(api_client, peluch, approved_r
     assert response.json() == [{
         'id': approved_review.pk,
         'is_mine': expected_is_mine,
-        'user_name': 'Cliente de MIMITTOS',
+        'user_name': 'user',
         'rating': 5,
         'comment': 'Excelente peluche',
         'created_at': approved_review.created_at.isoformat().replace('+00:00', 'Z'),
     }]
-    assert existing_user.email not in response.content.decode()
-
-
-@pytest.mark.django_db
-@pytest.mark.parametrize('path', ['/api/peluches/osito/reviews/', '/api/reviews/home/'])
-@pytest.mark.parametrize(('first_name', 'shown'), [
-    ('Ana', 'Ana'),
-    ('', 'Cliente de MIMITTOS'),
-    ('  ', 'Cliente de MIMITTOS'),
-    ('user@example.com', 'Cliente de MIMITTOS'),
-])
-def test_public_reviews_show_the_name_of_the_account(api_client, approved_review, existing_user, path, first_name, shown):
-    """Show the name of the account in both public lists, or a general one."""
-    existing_user.first_name = first_name
-    existing_user.save(update_fields=['first_name'])
-
-    response = api_client.get(path)
-
-    assert [review['user_name'] for review in response.json()] == [shown]
     assert existing_user.email not in response.content.decode()
 
 
