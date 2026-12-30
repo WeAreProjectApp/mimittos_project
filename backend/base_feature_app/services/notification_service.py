@@ -75,7 +75,7 @@ class NotificationService:
 
         frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:3000')
         tracking_url = OrderAccessService.tracking_url(order)
-        register_url = f'{frontend_url}/auth/register'
+        register_url = f'{frontend_url}/sign-up'
         payment_label, payment_amount = _payment_summary(order, deposit_label='Abono pagado')
 
         subject = f'¡Tu pedido {order.order_number} está confirmado! 🧸'
@@ -121,8 +121,7 @@ class NotificationService:
             details=details,
             cta={'text': 'Ver seguimiento', 'url': tracking_url},
             footer_note=(
-                f'¿Aún no tienes cuenta? <a href="{register_url}" style="color:#D4848A;">Créala aquí</a> '
-                f'para revisar el historial completo de tus pedidos.'
+                f'¿Aún no tienes cuenta? Créala en {register_url} para revisar el historial completo de tus pedidos.'
                 if not has_account else None
             ),
             preheader=f'Pedido {order.order_number} confirmado · seguimiento incluido.',

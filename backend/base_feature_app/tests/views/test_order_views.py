@@ -727,6 +727,39 @@ def test_order_detail_returns_200_for_admin(admin_client, existing_order):
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(('reader', 'shown'), [
+    ('authenticated_client', None),
+    ('admin_client', 'history-author-0@example.com'),
+])
+def test_order_detail_tells_the_staff_who_made_a_change(request, existing_order, reader, shown):
+    """Give the author of a change to the staff, not to the owner of the order."""
+    _create_status_histories(existing_order, 1)
+
+    response = request.getfixturevalue(reader).get(f'/api/orders/{existing_order.order_number}/')
+
+    assert [entry['changed_by_email'] for entry in response.data['status_history']] == [shown]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('reader', 'shown'), [
+    ('authenticated_client', None),
+    ('admin_client', 'Production approved'),
+])
+def test_order_detail_gives_the_staff_the_notes_of_a_change(request, existing_order, reader, shown):
+    """Give the notes of a change to the staff, not to the owner of the order."""
+    OrderStatusHistory.objects.create(
+        order=existing_order,
+        previous_status=Order.Status.PAYMENT_CONFIRMED,
+        new_status=Order.Status.IN_PRODUCTION,
+        notes='Production approved',
+    )
+
+    response = request.getfixturevalue(reader).get(f'/api/orders/{existing_order.order_number}/')
+
+    assert [entry['notes'] for entry in response.data['status_history']] == [shown]
+
+
+@pytest.mark.django_db
 def test_order_detail_returns_403_for_other_user(db, existing_order):
     """Verify order detail returns 403 for other user."""
     from django.contrib.auth import get_user_model
@@ -783,7 +816,7 @@ def test_order_detail_rejects_matching_email_without_customer_owner(db, existing
 
 @pytest.mark.django_db
 def test_order_detail_query_budget_is_constant(
-    authenticated_client, existing_order, settings, tmp_path,
+    admin_client, existing_order, settings, tmp_path,
 ):
     """Fails if detail serialization restores per-item or status-history queries."""
     settings.MEDIA_ROOT = tmp_path
@@ -791,14 +824,14 @@ def test_order_detail_query_budget_is_constant(
     one_history_emails = _create_status_histories(existing_order, 1)
 
     with CaptureQueriesContext(connection) as one_item_queries:
-        one_item_response = authenticated_client.get(f'/api/orders/{existing_order.order_number}/')
+        one_item_response = admin_client.get(f'/api/orders/{existing_order.order_number}/')
 
     _create_read_items(existing_order, 49, include_media=True)
     fifty_history_emails = one_history_emails | _create_status_histories(
         existing_order, 49, start_index=1,
     )
     with CaptureQueriesContext(connection) as fifty_item_queries:
-        fifty_item_response = authenticated_client.get(f'/api/orders/{existing_order.order_number}/')
+        fifty_item_response = admin_client.get(f'/api/orders/{existing_order.order_number}/')
 
     assert (
         one_item_response.status_code,

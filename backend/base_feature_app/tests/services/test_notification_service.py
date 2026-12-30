@@ -13,6 +13,7 @@ from django.utils.html import strip_tags
 from base_feature_app.models import Order
 from base_feature_app.services.notification_service import NotificationService
 from base_feature_app.services.order_access_service import ORDER_ACCESS_SALT
+from base_feature_app.tests.factories import UserFactory
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -98,6 +99,23 @@ def test_confirmation_html_reports_paid_amount(paid_order, mailoutbox):
     html = mailoutbox[0].alternatives[0].content
     assert re.search(rf'{re.escape(label)}.*?{re.escape(expected_amount)}', html, re.DOTALL)
     assert re.search(rf'Saldo contraentrega.*?\${order.balance_amount:,} COP', html, re.DOTALL)
+
+
+@pytest.mark.django_db
+@override_settings(FRONTEND_URL='https://shop.example.com')
+@pytest.mark.parametrize('has_account', [False, True])
+def test_confirmation_invites_only_who_has_no_account_to_create_one(base_order, mailoutbox, has_account):
+    if has_account:
+        UserFactory(email=base_order.customer_email)
+
+    NotificationService.notify_order_confirmation(base_order)
+
+    text, html = mailoutbox[0].body, mailoutbox[0].alternatives[0].content
+    # Bug it catches: an invitation that leads to a missing page, or that shows the code of its own link.
+    assert ['https://shop.example.com/sign-up' in version for version in (text, html)] == [not has_account] * 2
+    assert ['Regístrate con tu correo' in version for version in (text, html)] == [not has_account] * 2
+    assert '/auth/register' not in text + html
+    assert '&lt;a' not in html
 
 
 @pytest.mark.django_db

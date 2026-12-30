@@ -23,6 +23,15 @@ NEXT_PUBLIC_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
 
 `next.config.ts` reenvía `/api/:path*` y `/media/:path*` al backend.
 Ambos servidores deben estar disponibles para usar datos e imágenes reales.
+
+Los datos que leen los buscadores (título de cada ficha y mapa del sitio) los
+pide el servidor de Next, no el navegador (`lib/server/catalog.ts`). En desarrollo
+usa `NEXT_PUBLIC_BACKEND_ORIGIN`; el sitio publicado se pregunta a sí mismo en
+`https://mimittos.com`. Para probar un build de producción contra otro backend,
+definir la dirección al arrancarlo:
+`CATALOG_API_ORIGIN=http://localhost:8000 npm run start`. No lleva `NEXT_PUBLIC_`
+porque Next deja escritas esas variables dentro del sitio al compilarlo.
+
 Para Google OAuth, configurar los orígenes locales autorizados en Google Cloud y
 reiniciar Next.js al cambiar el client ID. Los valores privados permanecen en el
 backend; no se colocan en variables `NEXT_PUBLIC_*`.

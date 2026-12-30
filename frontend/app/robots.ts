@@ -5,7 +5,9 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: '*',
-        allow: '/',
+        // The catalog and the page of each product are drawn with this data. Without it, a search engine draws a page
+        // that says that the product was not found.
+        allow: ['/', '/api/peluches/'],
         disallow: [
           '/api/',
           '/backoffice',
