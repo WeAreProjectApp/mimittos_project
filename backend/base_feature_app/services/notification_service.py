@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from django.conf import settings
 from django.core.cache import cache
@@ -21,24 +21,14 @@ PAYMENT_REVIEW_SITUATIONS = {
 }
 
 
-def automated_email_wait(order: Order) -> timedelta:
-    """Time left until the order can receive another automated email; zero when it already can."""
-    if order.last_automated_email_at is None:
-        return timedelta(0)
-    allowed_at = order.last_automated_email_at + timedelta(hours=COOLDOWN_HOURS)
-    return max(allowed_at - timezone.now(), timedelta(0))
-
-
 def _can_send_automated_email(order: Order) -> bool:
-    return not automated_email_wait(order)
+    if order.last_automated_email_at is None:
+        return True
+    return timezone.now() - order.last_automated_email_at > timedelta(hours=COOLDOWN_HOURS)
 
 
-def _mark_email_sent(order: Order, read_at: datetime) -> None:
-    """Write down how recent the email is: it says what the order held when it was read.
-
-    The mail server can take seconds, and what the shop saves meanwhile is not in the email.
-    """
-    Order.objects.filter(pk=order.pk).update(last_automated_email_at=read_at)
+def _mark_email_sent(order: Order) -> None:
+    Order.objects.filter(pk=order.pk).update(last_automated_email_at=timezone.now())
 
 
 def _money(value) -> str:
@@ -65,7 +55,7 @@ def _payment_summary(order: Order, *, deposit_label: str) -> tuple[str, str]:
 class NotificationService:
 
     @staticmethod
-    def notify_order_confirmation(order: Order, *, read_at: datetime | None = None) -> bool:
+    def notify_order_confirmation(order: Order) -> bool:
         if not _can_send_automated_email(order):
             return False
 
@@ -75,7 +65,7 @@ class NotificationService:
 
         frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:3000')
         tracking_url = OrderAccessService.tracking_url(order)
-        register_url = f'{frontend_url}/sign-up'
+        register_url = f'{frontend_url}/auth/register'
         payment_label, payment_amount = _payment_summary(order, deposit_label='Abono pagado')
 
         subject = f'¡Tu pedido {order.order_number} está confirmado! 🧸'
@@ -121,16 +111,17 @@ class NotificationService:
             details=details,
             cta={'text': 'Ver seguimiento', 'url': tracking_url},
             footer_note=(
-                f'¿Aún no tienes cuenta? Créala en {register_url} para revisar el historial completo de tus pedidos.'
+                f'¿Aún no tienes cuenta? <a href="{register_url}" style="color:#D4848A;">Créala aquí</a> '
+                f'para revisar el historial completo de tus pedidos.'
                 if not has_account else None
             ),
             preheader=f'Pedido {order.order_number} confirmado · seguimiento incluido.',
             subject=subject,
         )
-        return NotificationService._send(order.customer_email, subject, body, order, html_message=html, read_at=read_at)
+        return NotificationService._send(order.customer_email, subject, body, order, html_message=html)
 
     @staticmethod
-    def notify_production_started(order: Order, *, read_at: datetime | None = None) -> bool:
+    def notify_production_started(order: Order) -> bool:
         if not _can_send_automated_email(order):
             return False
         subject = f'Tu peluche {order.order_number} está en producción 🐻'
@@ -158,26 +149,16 @@ class NotificationService:
             preheader=f'Pedido {order.order_number} en producción.',
             subject=subject,
         )
-        return NotificationService._send(order.customer_email, subject, body, order, html_message=html, read_at=read_at)
+        return NotificationService._send(order.customer_email, subject, body, order, html_message=html)
 
     @staticmethod
-    def notify_order_shipped(order: Order, *, number_added: bool = False, read_at: datetime | None = None) -> bool:
-        """Tell the customer that the order is on its way.
-
-        With `number_added`, the shop saved the tracking number after shipping it. That email does
-        not wait for the next day: the one before it promised the number.
-        """
-        if not number_added and not _can_send_automated_email(order):
+    def notify_order_shipped(order: Order) -> bool:
+        if not _can_send_automated_email(order):
             return False
-        heading = 'Esta es la guía de tu peluche' if number_added else 'Tu peluche está en camino'
-        subject = (
-            f'La guía de tu peluche {order.order_number} 🚚' if number_added
-            else f'Tu peluche {order.order_number} está en camino 🚚'
-        )
+        subject = f'Tu peluche {order.order_number} está en camino 🚚'
         tracking_url = OrderAccessService.tracking_url(order)
-        carrier = f' — {order.shipping_carrier}' if order.shipping_carrier else ''
         tracking_info = (
-            f'Guía: {order.tracking_number}{carrier}'
+            f'Guía: {order.tracking_number} — {order.shipping_carrier}'
             if order.tracking_number else 'La guía estará disponible pronto.'
         )
         if order.balance_amount:
@@ -201,7 +182,7 @@ class NotificationService:
             details.insert(1, {'label': 'Guía', 'value': order.tracking_number})
             details.insert(2, {'label': 'Transportadora', 'value': order.shipping_carrier or '—'})
         html = render_email_html(
-            heading=heading,
+            heading='Tu peluche está en camino',
             paragraphs=[
                 f'Hola {order.customer_name}, tu pedido {order.order_number} ya fue despachado.',
                 (
@@ -215,7 +196,7 @@ class NotificationService:
             preheader=f'Pedido {order.order_number} despachado.',
             subject=subject,
         )
-        return NotificationService._send(order.customer_email, subject, body, order, html_message=html, read_at=read_at)
+        return NotificationService._send(order.customer_email, subject, body, order, html_message=html)
 
     @staticmethod
     def notify_welcome_credentials(customer_name: str, email: str, temp_password: str,
@@ -255,62 +236,6 @@ class NotificationService:
             return True
         except Exception as exc:
             logger.error('Error sending welcome credentials: %s', exc)
-            return False
-
-    PAID_ORDERS_LISTED = 20
-
-    @staticmethod
-    def notify_paid_orders_waiting(orders) -> bool:
-        """Remind the shop of the paid orders nobody has started. `orders` is a queryset with `paid_at`."""
-        total = orders.count()
-        if not total:
-            return False
-        admin_email = getattr(settings, 'ADMIN_EMAIL', '')
-        if not admin_email:
-            logger.error('%d paid order(s) are waiting and nobody was told: ADMIN_EMAIL is not set.', total)
-            return False
-
-        now = timezone.now()
-        details = []
-        for order in orders[:NotificationService.PAID_ORDERS_LISTED]:
-            days = (now - order.paid_at).days
-            # Both are typed by the buyer and can hold line breaks; each order takes one row.
-            buyer = ' '.join(f'{order.customer_name} · {order.city}'.split())
-            details.append({
-                'label': order.order_number,
-                'value': f'{buyer} · pagado hace {days} {"día" if days == 1 else "días"}',
-            })
-        paragraphs = ['Están pagados hace más de 24 horas y siguen en «Pago confirmado».']
-        if total > len(details):
-            paragraphs.append(
-                f'Estos son los {len(details)} que llevan más tiempo; en el panel hay {total - len(details)} más.'
-            )
-        next_step = (
-            'Cuando empieces uno, pásalo a «En producción» en el panel: sale de esta lista '
-            'y quien lo compró recibe su aviso.'
-        )
-        frontend_url = getattr(settings, 'FRONTEND_URL', 'http://localhost:3000')
-        panel_url = f'{frontend_url}/backoffice/pedidos'
-        subject = f'Pedidos pagados sin empezar: {total}'
-        body = '\n\n'.join([
-            *paragraphs,
-            '\n'.join(f'- {row["label"]} · {row["value"]}' for row in details),
-            next_step,
-            f'Panel: {panel_url}',
-        ])
-        html = render_email_html(
-            heading=subject,
-            paragraphs=paragraphs,
-            details=details,
-            cta={'text': 'Abrir panel', 'url': panel_url},
-            footer_note=next_step,
-            subject=subject,
-        )
-        try:
-            send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [admin_email], html_message=html)
-            return True
-        except Exception as exc:
-            logger.error('paid orders reminder could not be sent (error_type=%s)', type(exc).__name__)
             return False
 
     @staticmethod
@@ -456,29 +381,10 @@ class NotificationService:
             task_fn(order.id)
 
     @staticmethod
-    def notify_tracking_saved(order: Order) -> None:
-        """Queue the email with the tracking number of an order that had already shipped.
-
-        Call it once the number is saved: any email that reads the order from now on carries it.
-        An order that was put back may ship again the same day, and its shipping email is not
-        repeated. So the number waits for a day, and goes out if no other email took it by then.
-        """
-        from base_feature_project import tasks
-        order_and_time = (order.id, timezone.now())
-        if order.status == Order.Status.SHIPPED:
-            tasks.send_tracking_number_email(*order_and_time)
-        else:
-            tasks.send_tracking_number_email.schedule(order_and_time, delay=COOLDOWN_HOURS * 60 * 60)
-
-    @staticmethod
-    def _send(
-        to_email: str, subject: str, body: str, order: Order, html_message: str = None,
-        *, read_at: datetime | None = None,
-    ) -> bool:
-        read_at = read_at or timezone.now()  # Before sending, which can take seconds.
+    def _send(to_email: str, subject: str, body: str, order: Order, html_message: str = None) -> bool:
         try:
             send_mail(subject, body, settings.DEFAULT_FROM_EMAIL, [to_email], html_message=html_message)
-            _mark_email_sent(order, read_at)
+            _mark_email_sent(order)
             return True
         except Exception as exc:
             logger.warning('automated order email delivery failed (error_type=%s)', type(exc).__name__)

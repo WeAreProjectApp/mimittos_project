@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { orderService } from '@/lib/services/orderService'
 import { itemSizeLabel, itemSizeCm, itemColorName, itemColorHex } from '@/lib/utils/orderItemDisplay'
@@ -67,14 +67,12 @@ export default function PedidosAdminPage() {
   const [loading, setLoading] = useState(true)
   const [statusUpdating, setStatusUpdating] = useState<string | null>(null)
   const [trackingInputs, setTrackingInputs] = useState<Record<string, string>>({})
-  const [carrierInputs, setCarrierInputs] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
 
   const [detailOrderNumber, setDetailOrderNumber] = useState<string | null>(null)
   const [detail, setDetail] = useState<OrderDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [detailError, setDetailError] = useState('')
-  const detailGeneration = useRef(0)
 
   const { status: filter, page } = query
   const response = resolvedQuery === query ? listResponse : null
@@ -121,19 +119,13 @@ export default function PedidosAdminPage() {
 
   useEffect(() => {
     if (!detailOrderNumber) return
-    const generation = ++detailGeneration.current
     setDetail(null)
     setDetailError('')
     setDetailLoading(true)
     orderService.getOrderDetail(detailOrderNumber)
-      .then((data) => { if (detailGeneration.current === generation) setDetail(data) })
-      .catch(() => {
-        if (detailGeneration.current === generation) setDetailError('No se pudo cargar el detalle del pedido.')
-      })
-      .finally(() => { if (detailGeneration.current === generation) setDetailLoading(false) })
-    return () => {
-      if (detailGeneration.current === generation) detailGeneration.current++
-    }
+      .then(setDetail)
+      .catch(() => setDetailError('No se pudo cargar el detalle del pedido.'))
+      .finally(() => setDetailLoading(false))
   }, [detailOrderNumber])
 
   function handleFilterChange(status: OrderStatus | '') {
@@ -159,31 +151,16 @@ export default function PedidosAdminPage() {
 
   async function handleTrackingUpdate(orderNumber: string) {
     const trackingNum = trackingInputs[orderNumber]?.trim()
-    // Without a carrier here, the server keeps the one the order already has.
-    const carrier = carrierInputs[orderNumber]?.trim() || undefined
-    if (!trackingNum) {
-      if (carrier) alert('Escribe también el número de guía para guardar la transportadora.')
-      return
-    }
+    if (!trackingNum) return
     try {
-      await orderService.updateTracking(orderNumber, trackingNum, carrier)
+      await orderService.updateTracking(orderNumber, trackingNum)
       setTrackingInputs((prev) => ({ ...prev, [orderNumber]: '' }))
-      setCarrierInputs((prev) => ({ ...prev, [orderNumber]: '' }))
     } catch {
       alert('No se pudo actualizar la guía.')
     }
   }
 
-  function openDetail(orderNumber: string) {
-    detailGeneration.current++
-    setDetail(null)
-    setDetailError('')
-    setDetailLoading(true)
-    setDetailOrderNumber(orderNumber)
-  }
-
   function closeDetail() {
-    detailGeneration.current++
     setDetailOrderNumber(null)
     setDetail(null)
     setDetailError('')
@@ -247,7 +224,7 @@ export default function PedidosAdminPage() {
                 <tr
                   key={o.order_number}
                   data-testid={`order-row-${o.order_number}`}
-                  onClick={() => openDetail(o.order_number)}
+                  onClick={() => setDetailOrderNumber(o.order_number)}
                   style={{ borderBottom: '1px dashed rgba(212,132,138,.12)', cursor: 'pointer' }}
                 >
                   <td style={tdStyle}><span style={{ fontWeight: 700, color: 'var(--navy)', textDecoration: 'underline', textDecorationColor: 'rgba(212,132,138,.4)' }}>{o.order_number}</span></td>
@@ -278,24 +255,13 @@ export default function PedidosAdminPage() {
                     </select>
                   </td>
                   <td style={tdStyle} onClick={(e) => e.stopPropagation()}>
-                    <div style={{ display: 'flex', gap: 6, alignItems: 'flex-end' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        <input
-                          value={carrierInputs[o.order_number] ?? ''}
-                          onChange={(e) => setCarrierInputs((prev) => ({ ...prev, [o.order_number]: e.target.value }))}
-                          placeholder="Transportadora..."
-                          aria-label="Transportadora"
-                          maxLength={100}
-                          style={shippingInputStyle}
-                        />
-                        <input
-                          value={trackingInputs[o.order_number] ?? ''}
-                          onChange={(e) => setTrackingInputs((prev) => ({ ...prev, [o.order_number]: e.target.value }))}
-                          placeholder="Guía..."
-                          aria-label="Número de guía"
-                          style={shippingInputStyle}
-                        />
-                      </div>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <input
+                        value={trackingInputs[o.order_number] ?? ''}
+                        onChange={(e) => setTrackingInputs((prev) => ({ ...prev, [o.order_number]: e.target.value }))}
+                        placeholder="Guía..."
+                        style={{ width: 90, background: 'var(--cream-warm)', border: '1px solid rgba(27,42,74,.08)', borderRadius: 8, padding: '6px 8px', fontSize: 12, fontFamily: 'inherit' }}
+                      />
                       <button onClick={() => handleTrackingUpdate(o.order_number)} style={{ padding: '6px 10px', background: 'var(--coral)', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: 'inherit' }}>✓</button>
                     </div>
                   </td>
@@ -348,7 +314,7 @@ function OrderDetailModal({
           <button onClick={onClose} aria-label="Cerrar" style={{ background: 'none', border: 'none', fontSize: 22, color: 'var(--gray-warm)', cursor: 'pointer', lineHeight: 1 }}>✕</button>
         </div>
 
-        {loading && <p style={{ color: 'var(--gray-warm)' }}>Cargando detalle…</p>}
+        {loading && <p style={{ color: 'var(--gray-warm)' }}>Cargando detalle...</p>}
         {error && <p style={{ color: '#c23b3b' }}>{error}</p>}
 
         {detail && (
@@ -494,7 +460,6 @@ function Field({ label, value }: { label: string; value: string }) {
 const sectionTitle: React.CSSProperties = { fontFamily: "'Quicksand', sans-serif", fontWeight: 700, fontSize: 14, color: 'var(--navy)', marginBottom: 10, textTransform: 'uppercase', letterSpacing: '.06em' }
 const thStyle: React.CSSProperties = { padding: '12px 14px', textAlign: 'left', fontWeight: 700, color: 'var(--navy)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '.06em', whiteSpace: 'nowrap' }
 const tdStyle: React.CSSProperties = { padding: '10px 14px' }
-const shippingInputStyle: React.CSSProperties = { width: 120, background: 'var(--cream-warm)', border: '1px solid rgba(27,42,74,.08)', borderRadius: 8, padding: '6px 8px', fontSize: 12, fontFamily: 'inherit' }
 function filterBtn(active: boolean): React.CSSProperties {
   return { minHeight: 44, padding: '8px 14px', borderRadius: 999, fontSize: 12, fontWeight: 600, border: `1.5px solid ${active ? 'var(--coral)' : 'rgba(27,42,74,.08)'}`, background: active ? 'var(--coral)' : '#fff', color: active ? '#fff' : 'var(--navy)', cursor: 'pointer', fontFamily: 'inherit' }
 }

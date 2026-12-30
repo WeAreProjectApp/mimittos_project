@@ -3,7 +3,6 @@
 import { create } from 'zustand';
 
 import { api } from '@/lib/services/http';
-import { endsSession } from '@/lib/services/sessionErrors';
 import { clearTokens, getAccessToken, getRefreshToken, setTokens } from '@/lib/services/tokens';
 
 type User = {
@@ -163,10 +162,9 @@ export const useAuthStore = create<AuthState>((set, get) => {
             clearTokens();
             set({ accessToken: null, refreshToken: null, user: null, isAuthenticated: false });
           }
-        } catch (error) {
+        } catch {
           if (!isCurrent()) return;
-          // Without an answer about the session its cookies stay, so the next visit restores it.
-          if (endsSession(error)) clearTokens();
+          clearTokens();
           set({ accessToken: null, refreshToken: null, user: null, isAuthenticated: false });
         } finally {
           if (isCurrent()) pendingRestore = null;
