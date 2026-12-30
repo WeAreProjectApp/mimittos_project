@@ -57,6 +57,7 @@ Use this document to understand each flow's steps, branching conditions, role re
 | `payment-page-display` | Payment Page | payment | P1 | shared | `/payment` |
 | `order-confirmed-display` | Order Confirmed | payment | P1 | shared | `/order-confirmed` |
 | `review-submit` | Submit Review | reviews | P2 | user | `/peluches/[slug]` |
+| `backoffice-navigation` | Responsive Backoffice Navigation | backoffice | P3 | staff | `/backoffice`, `/backoffice/pedidos` |
 | `backoffice-login` | Staff Sign-In | backoffice | P2 | staff | `/sign-in` |
 | `backoffice-dashboard-display` | Backoffice Dashboard | backoffice | P2 | staff | `/backoffice` |
 | `backoffice-order-management` | Order Management | backoffice | P2 | staff | `/backoffice/pedidos` |
@@ -828,6 +829,19 @@ denial stops further status checks and returns to recovery.
 
 ## Backoffice Module (Extended)
 
+### backoffice-navigation
+
+Staff sees a drawer below 1024 px and a fixed 220 px sidebar at larger widths.
+The drawer opens through **Abrir menú**, exposes the six administrative links and
+closes after navigating to Pedidos or tapping outside. Content uses the full width
+with a closed drawer, and rotation portrait → landscape → portrait preserves usable
+navigation without a residual overlay.
+
+Checked at 412×915, 835×1194, 1195×835, 1440×900 and 2560×1440, plus rotation.
+Escape handling, focus return and touch-target size are not covered here.
+
+---
+
 ### backoffice-login
 
 | Field | Value |
@@ -1219,7 +1233,7 @@ Authenticated user types into the "Buscar por # pedido…" input on `/orders`. T
 
 **Roles:** guest con una cuenta activa y correo pendiente. **API:** `POST /api/resend_verification/`.
 
-El botón accesible «Reenviar código» vuelve a estar disponible tras el contador inicial de 60 segundos. El éxito solicita otro código con propósito `registration` y reinicia el contador. Una cuenta bloqueada o ya verificada no recibe un código de registro. Un fallo no abre sesión ni verifica la cuenta.
+El botón accesible «Reenviar código» vuelve a estar disponible tras el contador inicial de 60 segundos. El éxito solicita otro código con propósito `registration` y reinicia el contador. Una cuenta bloqueada o ya verificada no recibe un código de registro. Mientras envía, el botón queda apagado. Un fallo no abre sesión ni verifica la cuenta: la página dice por qué no se envió y deja intentar de nuevo.
 
 ---
 
@@ -1232,7 +1246,7 @@ El botón accesible «Reenviar código» vuelve a estar disponible tras el conta
 | **Frontend route** | `/forgot-password` |
 | **API endpoints** | `POST /api/send_passcode/` |
 
-During step 2 of `/forgot-password` (passcode entry), the user clicks "Reenviar código" once the cooldown expires. Frontend re-calls `POST /api/send_passcode/` with the same email; backend issues a new code. The cooldown restarts.
+During step 2 of `/forgot-password` (passcode entry), the user clicks "Reenviar código" once the cooldown expires. Frontend re-calls `POST /api/send_passcode/` with the same email; backend issues a new code. The cooldown restarts. The button stays off while the request is in flight. A failed resend shows the reason (for example, the limit of codes) and allows another try.
 
 ### payment-card-submit
 

@@ -3,6 +3,9 @@ import io
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import InMemoryUploadedFile
 
+from base_feature_app.utils.photo_background import on_white
+from base_feature_app.utils.photo_orientation import apply_turn, read_turn
+
 
 class MediaOptimizationService:
     IMAGE_MAX_SIZE = (1200, 1200)
@@ -12,8 +15,8 @@ class MediaOptimizationService:
     # few-KB upload cannot expand to hundreds of MB inside a worker capped at
     # MemoryMax=250M. JPEG/MPO files are first scaled down with ``draft``: 24 MP
     # (a 6000x4000 photo) after draft. Other formats always decode at full size
-    # (an RGBA PNG peaks at ~8 bytes per pixel while it is composited), so they
-    # stop at a 4K frame (3840x2160, ~8.3 MP): phone, tablet and 4K screenshots.
+    # (a transparent PNG peaks at 8 or 9 bytes per pixel while `on_white` runs), so
+    # they stop at a 4K frame (3840x2160, ~8.3 MP): phone, tablet and 4K screenshots.
     IMAGE_DRAFT_FORMATS = ('JPEG', 'MPO')
     IMAGE_MAX_PIXELS = 24_000_000
     IMAGE_MAX_PIXELS_LABEL = '24 megapíxeles'
@@ -77,16 +80,11 @@ class MediaOptimizationService:
                 f'Usa una imagen de máximo {max_label}.'
             )
 
-        if img.mode not in ('RGB', 'RGBA'):
-            img = img.convert('RGB')
-        elif img.mode == 'RGBA':
-            # Composite at full size with the image itself as mask: no split() band
-            # copies, and no full-size premultiplied copy as resizing RGBA would need.
-            bg = Image.new('RGB', img.size, (255, 255, 255))
-            bg.paste(img, mask=img)
-            img = bg
+        turn = read_turn(img)
+        img = on_white(img)
 
         img.thumbnail(MediaOptimizationService.IMAGE_MAX_SIZE, Image.LANCZOS)
+        img = apply_turn(img, turn)
 
         output = io.BytesIO()
         img.save(output, format='JPEG', quality=MediaOptimizationService.IMAGE_QUALITY, optimize=True)

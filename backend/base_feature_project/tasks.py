@@ -9,16 +9,18 @@ Tasks:
 - send_order_confirmation_email: Email al cliente al confirmar pago
 - send_production_started_email: Email al cliente al iniciar producción
 - send_order_shipped_email: Email al cliente al despachar
+- send_tracking_number_email: Email al cliente con la guía cargada o corregida después de despachar
 - send_new_order_admin_alert: Email a Jimmy con nuevo pedido
 - send_payments_unavailable_alert: Email a la tienda si quizá no se puede pagar
 - check_unattended_orders: Alerta pedidos sin atender >24h
+- send_paid_orders_reminder: Email diario a la tienda con pedidos pagados sin empezar >24h (1:00 PM UTC)
 - cleanup_unused_media_files: Limpia archivos de personalización sin usar >48h
 - confirm_pending_payments: Cada hora confirma los pedidos que Wompi ya aprobó
 - reconcile_pending_payments: Cada día concilia con Wompi los pedidos sin pagar
 """
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from io import StringIO
 from pathlib import Path
 
@@ -216,37 +218,122 @@ def silk_reports_cleanup():
 # PELUCHELANDIA — EMAIL NOTIFICATION TASKS
 # ============================================================================
 
+def _was_put_back(order, status: str) -> bool:
+    """Say if the order only went back to a status after a mistake, so its email has nothing new to tell."""
+    from base_feature_app.models import Order
+    from base_feature_app.services.notification_service import COOLDOWN_HOURS, automated_email_wait
+
+    if order.last_automated_email_at is None:
+        return False
+    changes = order.status_history.order_by('-pk')
+    back = changes.filter(new_status=status).first()
+    left = back and changes.filter(previous_status=status, pk__lt=back.pk).first()
+    if not left:
+        return False  # The order is here for the first time.
+    if status == Order.Status.PAYMENT_CONFIRMED:
+        # Read twice, this email looks like a second charge.
+        if back.changed_by_id is None:
+            # Nobody chose it: Wompi confirmed the order. It is news, unless it had already confirmed it before.
+            return changes.filter(new_status=status, changed_by=None, pk__lt=back.pk).exists()
+        was_paid = back.previous_status in (Order.Status.IN_PRODUCTION, Order.Status.SHIPPED, Order.Status.DELIVERED)
+        soon = back.changed_at - left.changed_at < timedelta(hours=COOLDOWN_HOURS)
+        return was_paid or soon
+    if not automated_email_wait(order):
+        return False  # A day later it is news again.
+    # The last email said the status that the order had when it went out.
+    told = changes.filter(changed_at__lte=order.last_automated_email_at).values_list('new_status', flat=True).first()
+    return told == status
+
+
+def _send_or_hold(
+    task, order_id: int, *, status: str, previous_email_at: datetime | None, notify, label: str,
+) -> None:
+    """Send a status email, or queue it again for when the order can receive it.
+
+    An order gets at most one automated email a day. The one that comes too soon waits
+    for its turn, and keeps when the email before it went out. A held email is dropped in
+    two cases: the order has moved on, so what it says is no longer true, or another email
+    went out while it waited. That one said the same, or the newer status has its own task.
+    The email of a status that was only put back is not even held.
+    """
+    from base_feature_app.models import Order
+    from base_feature_app.services.notification_service import automated_email_wait
+
+    read_at = timezone.now()  # Before reading it: what is saved from here on may not be in the email.
+    order = Order.objects.filter(id=order_id).first()
+    if order is None:
+        order_logger.warning('Order %s not found for %s email.', order_id, label)
+        return
+    if previous_email_at is not None:
+        if order.status != status:
+            order_logger.info('Order %s moved on: its held %s email was dropped.', order_id, label)
+            return
+        # Later, not just different: saving the order in the Django admin writes this time back
+        # without its microseconds, and no email went out then.
+        if order.last_automated_email_at and order.last_automated_email_at > previous_email_at:
+            order_logger.info('Order %s got another email: its held %s one was dropped.', order_id, label)
+            return
+    elif _was_put_back(order, status):
+        order_logger.info('Order %s is back where it was: its %s email was dropped.', order_id, label)
+        return
+    wait = automated_email_wait(order)
+    if wait:
+        task.schedule((order_id,), {'previous_email_at': order.last_automated_email_at}, delay=wait.total_seconds())
+        order_logger.info('Order %s: its %s email was held for %s.', order_id, label, wait)
+        return
+    notify(order, read_at=read_at)
+
+
 @db_task()
-def send_order_confirmation_email(order_id: int):
+def send_order_confirmation_email(order_id: int, previous_email_at: datetime | None = None):
     from base_feature_app.models import Order
     from base_feature_app.services.notification_service import NotificationService
-    try:
-        order = Order.objects.get(id=order_id)
-        NotificationService.notify_order_confirmation(order)
-    except Order.DoesNotExist:
-        order_logger.warning('Order %s not found for confirmation email.', order_id)
+    _send_or_hold(
+        send_order_confirmation_email, order_id, status=Order.Status.PAYMENT_CONFIRMED,
+        previous_email_at=previous_email_at, notify=NotificationService.notify_order_confirmation,
+        label='confirmation',
+    )
 
 
 @db_task()
-def send_production_started_email(order_id: int):
+def send_production_started_email(order_id: int, previous_email_at: datetime | None = None):
     from base_feature_app.models import Order
     from base_feature_app.services.notification_service import NotificationService
-    try:
-        order = Order.objects.get(id=order_id)
-        NotificationService.notify_production_started(order)
-    except Order.DoesNotExist:
-        order_logger.warning('Order %s not found for production email.', order_id)
+    _send_or_hold(
+        send_production_started_email, order_id, status=Order.Status.IN_PRODUCTION,
+        previous_email_at=previous_email_at, notify=NotificationService.notify_production_started,
+        label='production',
+    )
 
 
 @db_task()
-def send_order_shipped_email(order_id: int):
+def send_order_shipped_email(order_id: int, previous_email_at: datetime | None = None):
     from base_feature_app.models import Order
     from base_feature_app.services.notification_service import NotificationService
-    try:
-        order = Order.objects.get(id=order_id)
-        NotificationService.notify_order_shipped(order)
-    except Order.DoesNotExist:
-        order_logger.warning('Order %s not found for shipped email.', order_id)
+    _send_or_hold(
+        send_order_shipped_email, order_id, status=Order.Status.SHIPPED,
+        previous_email_at=previous_email_at, notify=NotificationService.notify_order_shipped,
+        label='shipped',
+    )
+
+
+@db_task()
+def send_tracking_number_email(order_id: int, saved_at: datetime):
+    """Send the tracking number that the shop saved, or corrected, after shipping the order.
+
+    An email that read the order after the number was saved already carries it, so it is not repeated.
+    """
+    from base_feature_app.models import Order
+    from base_feature_app.services.notification_service import NotificationService
+    read_at = timezone.now()  # Before reading it: a correction saved from here on may not be in the email.
+    order = Order.objects.filter(id=order_id, status=Order.Status.SHIPPED).first()
+    if order is None:
+        order_logger.info('Order %s is no longer on its way: its tracking email was dropped.', order_id)
+        return
+    if order.last_automated_email_at and order.last_automated_email_at > saved_at:
+        order_logger.info('Order %s: another email already carried its tracking number.', order_id)
+        return
+    NotificationService.notify_order_shipped(order, number_added=True, read_at=read_at)
 
 
 @db_task()
@@ -285,6 +372,26 @@ def check_unattended_orders():
             count,
             list(unattended.values_list('order_number', flat=True)[:10]),
         )
+
+
+@db_periodic_task(crontab(hour='13', minute='0'))
+def send_paid_orders_reminder():
+    """
+    Daily at 13:00 UTC (8:00 AM in Bogotá): email the shop the paid orders nobody started in >24h.
+    """
+    from django.db.models import Min, Q
+    from django.db.models.functions import Coalesce
+
+    from base_feature_app.models import Order
+    from base_feature_app.services.notification_service import NotificationService
+    paid = Order.Status.PAYMENT_CONFIRMED
+    waiting = Order.objects.filter(status=paid).annotate(
+        # An order set as paid by hand in the Django admin has no history: it counts from its creation.
+        paid_at=Coalesce(
+            Min('status_history__changed_at', filter=Q(status_history__new_status=paid)), 'created_at',
+        ),
+    ).filter(paid_at__lt=timezone.now() - timedelta(hours=24)).order_by('paid_at', 'pk')
+    NotificationService.notify_paid_orders_waiting(waiting)
 
 
 @db_periodic_task(crontab(hour='8', minute='45'))

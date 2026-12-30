@@ -1,5 +1,7 @@
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Prefetch
+from django.db.models.query import prefetch_related_objects
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -94,6 +96,16 @@ def _read_items_prefetch():
     ))
 
 
+def _prefetch_order_detail(order):
+    """Load response relations on the instance returned by the mutation."""
+    prefetch_related_objects(
+        [order],
+        'payment',
+        _read_items_prefetch(),
+        Prefetch('status_history', queryset=OrderStatusHistory.objects.select_related('changed_by')),
+    )
+
+
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def orders_list(request):
@@ -157,17 +169,20 @@ def update_order_status(request, order_number: str):
         changed_by=request.user,
         notes=serializer.validated_data.get('notes', ''),
     )
+    _prefetch_order_detail(order)
     return Response(OrderDetailSerializer(order, context={'request': request}).data)
 
 
 @api_view(['PATCH'])
 @permission_classes([AllowAny])
+@transaction.atomic
 def update_order_tracking(request, order_number: str):
     if not request.user.is_authenticated or not request.user.is_staff:
         return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
 
     try:
-        order = Order.objects.get(order_number=order_number)
+        # Locked, like in `update_status`: the order may be shipping at this very moment.
+        order = Order.objects.select_for_update().get(order_number=order_number)
     except Order.DoesNotExist:
         return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
 
@@ -175,8 +190,17 @@ def update_order_tracking(request, order_number: str):
     if not serializer.is_valid():
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+    previous = (order.tracking_number, order.shipping_carrier)
     order.tracking_number = serializer.validated_data['tracking_number']
     order.shipping_carrier = serializer.validated_data.get('shipping_carrier', order.shipping_carrier)
     order.save(update_fields=['tracking_number', 'shipping_carrier', 'updated_at'])
+    # Before its first shipping there is nothing to say: the shipping email will carry the number.
+    if (order.tracking_number, order.shipping_carrier) != previous and (
+        order.status == Order.Status.SHIPPED
+        or order.status_history.filter(previous_status=Order.Status.SHIPPED).exists()
+    ):
+        # Not a `partial`: Django writes the name of the function that failed, and a partial has none.
+        transaction.on_commit(lambda: NotificationService.notify_tracking_saved(order), robust=True)
 
+    _prefetch_order_detail(order)
     return Response(OrderDetailSerializer(order, context={'request': request}).data)

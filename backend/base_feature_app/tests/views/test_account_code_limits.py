@@ -10,6 +10,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from django.db import close_old_connections, connection, connections
 from django.urls import reverse
+from django.utils import timezone
 from freezegun import freeze_time
 from rest_framework.test import APIClient
 
@@ -27,6 +28,8 @@ VERIFY_CASES = [
     pytest.param('verify_registration', 'resend_verification', PasswordCode.Purpose.REGISTRATION,
                  id='registration'),
 ]
+WAIT_ERROR = {'error': 'Acabas de pedir un código. Espera un minuto antes de pedir otro.'}
+LIMIT_ERROR = {'error': 'Has alcanzado el límite de intentos o envíos. Inténtalo de nuevo más tarde.'}
 
 
 @pytest.fixture
@@ -141,7 +144,7 @@ def test_code_request_enforces_send_cooldown(api_client, pending_account, mailou
     budget = PasswordCodeAttemptBudget.objects.get(user=pending_account, purpose=purpose)
     assert first.status_code == 200
     assert response.status_code == 429
-    assert response.json()['error']
+    assert response.json() == WAIT_ERROR
     assert PasswordCode.objects.filter(user=pending_account, purpose=purpose).count() == 1
     assert current.used is False
     assert budget.send_count == 1
@@ -166,10 +169,28 @@ def test_code_request_enforces_hourly_send_budget(api_client, pending_account, m
         budget = PasswordCodeAttemptBudget.objects.get(user=pending_account, purpose=purpose)
         assert allowed_statuses == [200] * 5
         assert response.status_code == 429
+        assert response.json() == LIMIT_ERROR
         assert current.is_valid() is True
         assert budget.send_count == 5
         assert PasswordCode.objects.filter(user=pending_account, purpose=purpose).count() == 5
         assert len(mailoutbox) == 5
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('route', 'purpose'), SEND_CASES)
+def test_spent_budget_is_named_before_the_cooldown(api_client, pending_account, mailoutbox,
+                                                 captcha_provider, route, purpose):
+    """Seconds after the fifth code, waiting a minute is not enough: the hourly limit is what counts."""
+    PasswordCodeAttemptBudget.objects.create(
+        user=pending_account, purpose=purpose, send_count=5, last_sent_at=timezone.now(),
+    )
+
+    response = _request_code(api_client, pending_account, route)
+
+    # Bug it catches: someone told to wait a minute who is refused again after waiting.
+    assert response.status_code == 429
+    assert response.json() == LIMIT_ERROR
+    assert mailoutbox == []
 
 
 @pytest.mark.django_db
@@ -253,6 +274,7 @@ def test_exhausted_failure_budget_blocks_sending(api_client, pending_account, ma
 
     current.refresh_from_db()
     assert response.status_code == 429
+    assert response.json() == LIMIT_ERROR
     assert current.is_valid() is True
     assert PasswordCode.objects.filter(user=pending_account, purpose=purpose).count() == 1
     assert len(mailoutbox) == 0

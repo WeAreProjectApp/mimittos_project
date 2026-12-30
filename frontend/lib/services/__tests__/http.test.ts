@@ -172,9 +172,10 @@ describe('http service', () => {
     expect(mockSetTokens).not.toHaveBeenCalled();
   });
 
-  it('clears tokens when refresh fails', async () => {
+  it.each([400, 401, 403])('clears tokens when the server refuses the renewal with %i', async (status) => {
+    // Fails if a session that the server ended stays open in the browser.
     mockGetRefreshToken.mockReturnValue('refresh');
-    mockAxios.post.mockRejectedValueOnce(new Error('refresh failed'));
+    mockAxios.post.mockRejectedValueOnce({ response: { status } });
 
     await import('../http');
 
@@ -182,6 +183,23 @@ describe('http service', () => {
 
     await expect(responseErrorInterceptor?.(error)).rejects.toBe(error);
     expect(mockClearTokens).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a lost connection', new Error('Network Error')],
+    ['an overload', { response: { status: 503 } }],
+    ['a request limit', { response: { status: 429 } }],
+  ])('keeps the session after a 401 when %s stops the renewal', async (_reason, failure) => {
+    // Fails if a momentary problem signs the person out for good.
+    mockGetRefreshToken.mockReturnValue('refresh');
+    mockAxios.post.mockRejectedValueOnce(failure);
+
+    await import('../http');
+
+    const error = { response: { status: 401 }, config: requestInterceptor?.({ headers: { Authorization: 'Bearer expired' } }) };
+
+    await expect(responseErrorInterceptor?.(error)).rejects.toBe(error);
+    expect(mockClearTokens).toHaveBeenCalledTimes(0);
   });
 
   it('rejects when request already retried', async () => {
@@ -287,6 +305,109 @@ describe('http service', () => {
       expect(mockSetTokens).toHaveBeenCalledTimes(1);
       expect(mockSetTokens).toHaveBeenCalledWith({ access: 'new-result', refresh: 'new-refresh' });
       expect(apiInstance).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('expired access token', () => {
+    const MINUTE = 60;
+
+    function accessToken(secondsToExpiry: number) {
+      const payload = { exp: Math.floor(Date.now() / 1000) + secondsToExpiry };
+      return `header.${btoa(JSON.stringify(payload))}.signature`;
+    }
+
+    it('renews the session before sending the request', async () => {
+      // Fails if an expired token reaches the server, which reads it as an anonymous visitor.
+      mockGetAccessToken.mockReturnValue(accessToken(-MINUTE));
+      mockGetRefreshToken.mockReturnValue('refresh');
+      mockAxios.post.mockResolvedValueOnce({ data: { access: 'renewed-access' } });
+      await import('../http');
+
+      const config = await requestInterceptor?.({});
+
+      expect(config.headers.Authorization).toBe('Bearer renewed-access');
+    });
+
+    it('sends a current token without asking for another', async () => {
+      // Fails if every request pays for a renewal it does not need.
+      const current = accessToken(10 * MINUTE);
+      mockGetAccessToken.mockReturnValue(current);
+      mockGetRefreshToken.mockReturnValue('refresh');
+      await import('../http');
+
+      const config = await requestInterceptor?.({});
+
+      expect(config.headers.Authorization).toBe(`Bearer ${current}`);
+      expect(mockAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('shares one renewal between simultaneous requests', async () => {
+      // Fails if a page that loads several resources renews the session once per resource.
+      mockGetAccessToken.mockReturnValue(accessToken(-MINUTE));
+      mockGetRefreshToken.mockReturnValue('refresh');
+      mockAxios.post.mockResolvedValue({ data: { access: 'renewed-access' } });
+      await import('../http');
+
+      const configs = await Promise.all([requestInterceptor?.({}), requestInterceptor?.({})]);
+
+      expect(configs.map((config) => config.headers.Authorization)).toEqual(['Bearer renewed-access', 'Bearer renewed-access']);
+      expect(mockAxios.post).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends the request as a visitor when the server ends the session', async () => {
+      // Fails if a finished session keeps public pages from loading.
+      mockGetAccessToken.mockReturnValue(accessToken(-MINUTE));
+      mockGetRefreshToken.mockReturnValue('refresh');
+      mockAxios.post.mockRejectedValueOnce({ response: { status: 401 } });
+      await import('../http');
+
+      const config = await requestInterceptor?.({ url: 'peluches/' });
+
+      expect(config).toEqual({ url: 'peluches/', _authRefreshToken: null });
+      expect(mockClearTokens).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['a lost connection', new Error('Network Error')],
+      ['an overload', { response: { status: 503 } }],
+      ['a request limit', { response: { status: 429 } }],
+    ])('sends the request as it was when %s stops the renewal', async (_reason, failure) => {
+      // Fails if a momentary problem while renewing ends the session.
+      const expired = accessToken(-MINUTE);
+      mockGetAccessToken.mockReturnValue(expired);
+      mockGetRefreshToken.mockReturnValue('refresh');
+      mockAxios.post.mockRejectedValueOnce(failure);
+      await import('../http');
+
+      const config = await requestInterceptor?.({ url: 'peluches/' });
+
+      expect(config.headers.Authorization).toBe(`Bearer ${expired}`);
+      expect(mockClearTokens).toHaveBeenCalledTimes(0);
+    });
+
+    it('does not check the session with an expired token when the renewal gets no answer', async () => {
+      // Fails if the server is asked anyway: it reads the expired token as a visitor and answers that the session is over.
+      const failure = new Error('Network Error');
+      mockGetAccessToken.mockReturnValue(accessToken(-MINUTE));
+      mockGetRefreshToken.mockReturnValue('refresh');
+      mockAxios.post.mockRejectedValueOnce(failure);
+      await import('../http');
+
+      await expect(requestInterceptor?.({ url: 'validate_token/' })).rejects.toBe(failure);
+      expect(mockClearTokens).toHaveBeenCalledTimes(0);
+    });
+
+    it('drops a request whose session changed during the renewal', async () => {
+      // Fails if a request made by one account leaves under another one.
+      mockGetAccessToken.mockReturnValue(accessToken(-MINUTE));
+      mockGetRefreshToken.mockReturnValue('old-refresh');
+      mockAxios.post.mockResolvedValueOnce({ data: { access: 'old-session-access' } });
+      await import('../http');
+
+      const attempt = requestInterceptor?.({});
+      mockGetRefreshToken.mockReturnValue('new-refresh');
+
+      await expect(attempt).rejects.toThrow('The session changed before the request was sent.');
     });
   });
 

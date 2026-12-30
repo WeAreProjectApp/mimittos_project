@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
-import { FormEvent, useState, useEffect, useRef } from 'react'
+import { FormEvent, useCallback, useState, useEffect, useRef } from 'react'
 import ReCAPTCHA from 'react-google-recaptcha'
 
 import { useAuthStore } from '@/lib/stores/authStore'
@@ -22,18 +22,22 @@ export default function SignInPage() {
   const [siteKey, setSiteKey] = useState<string>('')
   const recaptchaRef = useRef<ReCAPTCHA>(null)
 
-  useEffect(() => {
+  const loadSiteKey = useCallback(() => {
     api.get('google-captcha/site-key/')
       .then((res) => setSiteKey(res.data.site_key || ''))
       .catch(() => {})
   }, [])
+
+  useEffect(() => {
+    loadSiteKey()
+  }, [loadSiteKey])
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setError('')
 
     if (siteKey && !captchaToken) {
-      setError('Por favor completa el captcha')
+      setError('Por favor completa el captcha. Si no lo ves, recarga la página o desactiva el bloqueador de anuncios.')
       return
     }
 
@@ -44,7 +48,14 @@ export default function SignInPage() {
       const loggedUser = useAuthStore.getState().user
       router.replace(loggedUser?.is_staff ? '/backoffice' : '/orders')
     } catch (err: any) {
-      setError(err.response?.data?.error || 'Correo o contraseña incorrectos')
+      const data = err.response?.data
+      if (data?.captcha_token) {
+        // The server stopped at the captcha, so it never checked the password.
+        setError('No pudimos comprobar el captcha. Complétalo e intenta de nuevo. Si no aparece, recarga la página.')
+        if (!siteKey) loadSiteKey()
+      } else {
+        setError(data?.error || 'Correo o contraseña incorrectos')
+      }
       recaptchaRef.current?.reset()
       setCaptchaToken(null)
     } finally {

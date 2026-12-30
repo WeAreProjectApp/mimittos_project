@@ -107,11 +107,13 @@ class PasswordCodeAttemptBudget(models.Model):
     def can_verify(self):
         return self.failed_attempts < self.MAX_FAILED_ATTEMPTS
 
+    def is_exhausted(self):
+        """Whether the hourly allowance is spent, so the pause between two codes is not all there is to wait."""
+        return not self.can_verify() or self.send_count >= self.MAX_SENDS
+
     def can_send(self, now):
-        return (
-            self.can_verify()
-            and self.send_count < self.MAX_SENDS
-            and (self.last_sent_at is None or now - self.last_sent_at >= self.SEND_COOLDOWN)
+        return not self.is_exhausted() and (
+            self.last_sent_at is None or now - self.last_sent_at >= self.SEND_COOLDOWN
         )
 
     def record_failure(self):
