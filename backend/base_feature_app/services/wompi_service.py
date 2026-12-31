@@ -286,13 +286,15 @@ class WompiService:
                 continue
             answers.append((attempt, charges))
 
-        # Saved once every question is over: a decline cancels only if none was left without an answer.
+        # Saved once every question is over: a decline cancels only if none was left without an answer, and if Wompi
+        # did not approve another charge of the order.
+        approved = any((data.get('status') or '').upper() == 'APPROVED' for _, charges in answers for data in charges)
         for attempt, charges in answers:
             for data in charges:
                 status = (data.get('status') or '').upper()
                 if status.lower() in ENDED or not attempt.wompi_id:
                     WompiService.apply_transaction_data(
-                        attempt.reference, data, cancel_failed=cancel_failed and answered,
+                        attempt.reference, data, cancel_failed=cancel_failed and answered and not approved,
                         notes=f'Pago Wompi {status}: {data.get("status_message") or "sin detalle"}',
                     )
             if not charges and attempt.pk and attempt.created_at < timezone.now() - LOST_ATTEMPT_AFTER:
