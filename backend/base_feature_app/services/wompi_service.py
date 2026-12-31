@@ -593,6 +593,7 @@ class WompiService:
                 'acceptance_token': terms['acceptance_token'],
                 'acceptance_permalink': terms.get('permalink') or '',
                 'personal_auth_token': personal_data['acceptance_token'],
+                'personal_auth_permalink': personal_data.get('permalink') or '',
             }
         except (requests.RequestException, KeyError, TypeError) as exc:
             # KeyError and TypeError: it answered something else. The message can carry the key, so it is not logged.

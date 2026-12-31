@@ -59,6 +59,7 @@ export type AcceptanceTokens = {
   acceptance_token: string
   acceptance_permalink: string
   personal_auth_token: string
+  personal_auth_permalink: string
 }
 
 // The payment page shows its loading sign until the answer comes, so a Wompi that hangs must not hold it.
@@ -75,6 +76,7 @@ async function askPreviousAddress(): Promise<AcceptanceTokens> {
     acceptance_token: data?.presigned_acceptance?.acceptance_token ?? '',
     acceptance_permalink: data?.presigned_acceptance?.permalink ?? '',
     personal_auth_token: data?.presigned_personal_data_auth?.acceptance_token ?? '',
+    personal_auth_permalink: data?.presigned_personal_data_auth?.permalink ?? '',
   }
   if (!tokens.acceptance_token || !tokens.personal_auth_token) throw new Error('Wompi no dio los 2 permisos para cobrar.')
   return tokens

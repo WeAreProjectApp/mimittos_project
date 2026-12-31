@@ -58,6 +58,7 @@ describe('PaymentPage', () => {
       acceptance_token: 'tok-acc',
       acceptance_permalink: 'https://wompi.co/terms',
       personal_auth_token: 'tok-personal',
+      personal_auth_permalink: 'https://wompi.co/personal-data',
     })
     mockGetPseBanks.mockResolvedValue([])
   })
@@ -90,6 +91,36 @@ describe('PaymentPage', () => {
       await screen.findByText('Wompi no aceptó el pago. Revisa tu número de celular Nequi, o intenta con otro método.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Pagar/ })).toBeEnabled()
+  })
+
+  it('links the two texts that the buyer accepts by paying', async () => {
+    // Fails if the buyer accepts the use of their personal data without being able to read that text.
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    const terms = await screen.findByRole('link', { name: 'términos y condiciones de Wompi' })
+    const personalData = screen.getByRole('link', { name: 'autorización para el tratamiento de tus datos personales' })
+
+    expect(terms).toHaveAttribute('href', 'https://wompi.co/terms')
+    expect(personalData).toHaveAttribute('href', 'https://wompi.co/personal-data')
+    expect(terms.parentElement).toHaveTextContent(
+      'Al pagar aceptas los términos y condiciones de Wompi y su autorización para el tratamiento de tus datos personales',
+    )
+  })
+
+  it.each([
+    { missing: 'terms', addresses: { acceptance_permalink: '', personal_auth_permalink: 'https://wompi.co/personal-data' }, linked: 'autorización para el tratamiento de tus datos personales', plain: 'términos y condiciones de Wompi' },
+    { missing: 'authorization', addresses: { acceptance_permalink: 'https://wompi.co/terms', personal_auth_permalink: '' }, linked: 'términos y condiciones de Wompi', plain: 'autorización para el tratamiento de tus datos personales' },
+  ])('names both texts when the address of the $missing did not come', async ({ addresses, linked, plain }) => {
+    // Fails if the buyer accepts a text that the page does not name, or if a missing address becomes a link to the same page.
+    mockGetAcceptanceTokens.mockResolvedValue({ acceptance_token: 'tok-acc', personal_auth_token: 'tok-personal', ...addresses })
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    const link = await screen.findByRole('link', { name: linked })
+
+    expect(link.parentElement).toHaveTextContent(
+      'Al pagar aceptas los términos y condiciones de Wompi y su autorización para el tratamiento de tus datos personales',
+    )
+    expect(screen.queryByRole('link', { name: plain })).not.toBeInTheDocument()
   })
 
   it('renders Wompi security text', async () => {
