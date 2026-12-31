@@ -382,7 +382,8 @@ class NotificationService:
             summary = f'Wompi anuló el pago del pedido {order.order_number}.'
             preheader = f'Pago anulado del pedido {order.order_number} pendiente de revisión.'
             outcome = 'No se modificó el pedido ni el pago.'
-            what_to_do = 'Revísalo en el panel y cambia su estado si corresponde.'
+            # Not «Pendiente de pago»: its payment stays approved, so nobody could pay it and nothing would close it.
+            what_to_do = 'Revísalo en el panel y, si el pedido ya no va, pásalo a «Cancelado».'
         elif reason == 'earlier_attempt':
             outcome = 'El pedido quedó pagado con este cobro.'
             what_to_do = 'Revisa en el panel de Wompi que no haya otro cobro aprobado del mismo pedido.'

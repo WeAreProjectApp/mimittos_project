@@ -405,7 +405,7 @@ def test_payment_review_of_a_voided_payment_does_not_say_it_was_approved(mock_ma
     assert body.startswith(
         'Wompi anuló el pago del pedido MMT-20260420-N001 (transacción paid-id, referencia MMT-REF-1).'
     )
-    assert body.endswith('Revísalo en el panel y cambia su estado si corresponde.')
+    assert body.endswith('Revísalo en el panel y, si el pedido ya no va, pásalo a «Cancelado».')
     assert 'aprobó' not in body + html
     assert 'Cobro aprobado' not in html
 
