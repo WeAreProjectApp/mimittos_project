@@ -1,6 +1,8 @@
 """Behavioral tests for analytics service results and query budgets."""
 
+import csv
 from datetime import date, datetime
+from io import StringIO
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -500,6 +502,46 @@ def test_dashboard_returns_confirmed_revenue_by_status():
 
 
 @pytest.mark.django_db
+@pytest.mark.parametrize(('moment', 'orders'), [
+    pytest.param('2026-04-22 04:59:59', 0, id='last-second-of-the-day-before'),
+    pytest.param('2026-04-22 05:00:00', 1, id='first-second-of-the-day'),
+    pytest.param('2026-04-23 04:59:59', 1, id='last-second-of-the-day'),
+    pytest.param('2026-04-23 05:00:00', 0, id='first-second-of-the-day-after'),
+])
+def test_a_day_of_the_chart_is_a_day_in_bogota(moment, orders):
+    """Falla si el gráfico pone lo de la noche en el día siguiente, cuando la tarjeta de arriba lo suma en hoy."""
+    with freeze_time(moment):
+        _make_order(status=Order.Status.PAYMENT_CONFIRMED, deposit=30000)
+
+    result = AnalyticsService.get_dashboard_data(date(2026, 4, 22), date(2026, 4, 22))
+
+    assert [day['date'] for day in result['daily_orders']] == ['22/04'] * orders
+    assert result['total_orders'] == orders
+    assert result['confirmed_revenue'] == 30000 * orders
+
+
+@pytest.mark.django_db
+def test_the_rest_of_the_period_counts_the_same_days_as_the_chart(peluch_with_price, size, color):
+    """Falla si las visitas, lo más vendido o quién ya había comprado se cuentan con otro día que el gráfico."""
+    customer = get_user_model().objects.create_user(email='night@example.com', password='pass')
+    with freeze_time('2026-04-22 01:30:00'):  # 8:30 p. m. of the 21st in Bogota
+        _make_order(user=customer)
+    with freeze_time('2026-04-23 01:30:00'):  # 8:30 p. m. of the 22nd
+        order = _make_order(user=customer)
+        OrderItem.objects.create(
+            order=order, peluch=peluch_with_price, size=size, color=color, quantity=3, unit_price=60000,
+        )
+        PageView.objects.create(url_path='/catalog/', session_id='night', device_type=PageView.DeviceType.MOBILE)
+
+    result = AnalyticsService.get_dashboard_data(date(2026, 4, 22), date(2026, 4, 22))
+
+    assert result['new_vs_returning'] == {'new': 0, 'returning': 1}
+    assert [peluch['total_sold'] for peluch in result['top_peluches']] == [3]
+    assert result['device_types']['mobile'] == 1
+    assert sum(result['traffic_sources'].values()) == 1
+
+
+@pytest.mark.django_db
 @freeze_time('2026-04-15 09:00:00')
 def test_dashboard_query_budget_is_constant():
     """Fails if dashboard restores per-order work or loses its material result."""
@@ -553,3 +595,18 @@ def test_export_orders_csv_includes_order_data(peluch_with_price, size, color):
     text = result.decode('utf-8-sig')
     assert order.order_number in text
     assert peluch_with_price.title in text
+
+
+@pytest.mark.django_db
+def test_export_orders_csv_has_the_night_of_the_shop_at_its_hour(peluch_with_price, size, color):
+    """Falla si el archivo deja afuera un pedido de la noche, o lo escribe con la fecha del día siguiente."""
+    with freeze_time('2026-04-23 01:30:00'):  # 8:30 p. m. of the 22nd in Bogota
+        order = _make_order()
+        OrderItem.objects.create(
+            order=order, peluch=peluch_with_price, size=size, color=color, quantity=1, unit_price=60000,
+        )
+
+    text = AnalyticsService.export_orders_csv(date(2026, 4, 22), date(2026, 4, 22)).decode('utf-8-sig')
+
+    rows = csv.DictReader(StringIO(text))
+    assert [(row['Número pedido'], row['Fecha']) for row in rows] == [(order.order_number, '2026-04-22 20:30')]

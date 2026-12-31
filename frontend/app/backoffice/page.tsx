@@ -21,9 +21,12 @@ const DashboardCharts = dynamic(() => import('@/components/admin/DashboardCharts
 })
 
 function fmt(n: number) { return '$' + Math.round(n).toLocaleString('es-CO') }
-function today() { return new Date().toISOString().slice(0, 10) }
+// The shop is in Bogota, 5 hours behind UTC all year. In UTC, after 7 p. m. "today" is already tomorrow.
+const SHOP_BEHIND_UTC_MS = 5 * 60 * 60 * 1000
+function shopDay(moment: Date) { return new Date(moment.getTime() - SHOP_BEHIND_UTC_MS).toISOString().slice(0, 10) }
+function today() { return shopDay(new Date()) }
 function monthAgo() {
-  const d = new Date(); d.setMonth(d.getMonth() - 1); return d.toISOString().slice(0, 10)
+  const d = new Date(); d.setMonth(d.getMonth() - 1); return shopDay(d)
 }
 
 const QUICK_LINKS = [

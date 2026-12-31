@@ -90,6 +90,7 @@ describe('BackofficeDashboard', () => {
     URL.createObjectURL = originalCreateObjectURL
     URL.revokeObjectURL = originalRevokeObjectURL
     jest.restoreAllMocks()
+    jest.useRealTimers()
   })
 
   it('renders the Dashboard h1 heading', () => {
@@ -123,6 +124,17 @@ describe('BackofficeDashboard', () => {
     })
     // Fails if the income card names only the deposits, when it also holds the full payments.
     expect(screen.getByText('Pagos en línea confirmados hoy').parentElement).toHaveTextContent('$150.000')
+  })
+
+  it('proposes today in Bogota, not tomorrow, after 7 p. m.', () => {
+    mockApi.get.mockReturnValue(new Promise(() => {}))
+    jest.useFakeTimers()
+    jest.setSystemTime(new Date('2026-04-23T01:30:00Z'))
+    render(<BackofficePage />)
+
+    // Fails if the period ends on a day that has not started in the shop.
+    expect(screen.getByTestId('date-to')).toHaveValue('2026-04-22')
+    expect(screen.getByTestId('date-from')).toHaveValue('2026-03-22')
   })
 
   it('reloads analytics with the dates the staff applies', async () => {

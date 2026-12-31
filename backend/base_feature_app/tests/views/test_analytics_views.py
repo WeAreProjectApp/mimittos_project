@@ -3,9 +3,11 @@ import csv
 from io import StringIO
 
 import pytest
+from freezegun import freeze_time
 from rest_framework.test import APIClient
 
 from base_feature_app.models import Order, PageView
+from base_feature_app.tests.factories import OrderFactory
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -149,6 +151,17 @@ def test_analytics_dashboard_returns_400_for_invalid_date(admin_client):
     assert response.status_code == 400
 
 
+@pytest.mark.django_db
+def test_analytics_dashboard_without_dates_is_the_month_of_the_shop(admin_client):
+    """Fails if on the last night of a month it comes out empty, because the server is already in the next one."""
+    with freeze_time('2026-04-10 15:00:00'):
+        OrderFactory()
+    with freeze_time('2026-05-01 01:30:00'):  # 8:30 p. m. of April 30 in Bogota
+        response = admin_client.get('/api/analytics/dashboard/')
+
+    assert response.json()['total_orders'] == 1
+
+
 # ---------------------------------------------------------------------------
 # GET /api/analytics/export/orders/ — CSV export
 # ---------------------------------------------------------------------------
@@ -173,6 +186,15 @@ def test_export_orders_returns_400_for_invalid_date(admin_client):
 
 
 @pytest.mark.django_db
+def test_export_orders_without_dates_is_the_month_of_the_shop(admin_client):
+    """Fails if on the last night of a month the file is the one of the next month, still empty."""
+    with freeze_time('2026-05-01 01:30:00'):  # 8:30 p. m. of April 30 in Bogota
+        response = admin_client.get('/api/analytics/export/orders/')
+
+    assert response['Content-Disposition'] == 'attachment; filename="pedidos-2026-04-01-2026-04-30.csv"'
+
+
+@pytest.mark.django_db
 def test_export_orders_csv_has_header_row(admin_client, sample_order):
     response = admin_client.get('/api/analytics/export/orders/')
     content = response.content.decode('utf-8-sig')
@@ -194,3 +216,21 @@ def test_export_orders_response_neutralizes_customer_formula(admin_client, sampl
     assert rows[1][2] == "'=1+1"
     sample_order.refresh_from_db()
     assert sample_order.customer_name == '=1+1'
+
+
+# ---------------------------------------------------------------------------
+# The last day of the calendar, in the three
+# ---------------------------------------------------------------------------
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('address', [
+    '/api/analytics/kpis/?date=9999-12-31',
+    '/api/analytics/dashboard/?date_to=9999-12-31',
+    '/api/analytics/export/orders/?date_to=9999-12-31',
+])
+def test_a_day_without_a_next_one_is_refused(admin_client, address):
+    """Fails if the last day of the calendar breaks the panel: it would end when a day that does not exist starts."""
+    response = admin_client.get(address)
+
+    assert response.status_code == 400
+    assert response.json()['detail'].startswith('Formato de fecha inválido.')
