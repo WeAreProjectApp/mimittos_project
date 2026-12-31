@@ -368,17 +368,26 @@ def test_late_email_of_a_payment_registered_by_hand_is_not_taken_for_a_correctio
     assert emails_to_the_customer(mailoutbox, order) == [PAYMENT_EMAIL, PAYMENT_EMAIL]
 
 
-@pytest.mark.parametrize(('right', 'mistake', 'told'), [
-    pytest.param(Order.Status.SHIPPED, Order.Status.DELIVERED, SHIPPING_EMAIL, id='shipped-then-delivered'),
-    pytest.param(Order.Status.SHIPPED, Order.Status.CANCELLED, SHIPPING_EMAIL, id='shipped-then-cancelled'),
-    pytest.param(Order.Status.SHIPPED, Order.Status.IN_PRODUCTION, SHIPPING_EMAIL, id='shipped-then-in_production'),
-    pytest.param(Order.Status.IN_PRODUCTION, Order.Status.SHIPPED, PRODUCTION_EMAIL, id='in_production-then-shipped'),
+@pytest.mark.parametrize(('right', 'mistake', 'number', 'told'), [
+    pytest.param(
+        Order.Status.SHIPPED, Order.Status.DELIVERED, 'GUIA-7777', SHIPPING_EMAIL, id='shipped-then-delivered',
+    ),
+    pytest.param(
+        Order.Status.SHIPPED, Order.Status.CANCELLED, 'GUIA-7777', SHIPPING_EMAIL, id='shipped-then-cancelled',
+    ),
+    pytest.param(
+        Order.Status.SHIPPED, Order.Status.IN_PRODUCTION, 'GUIA-7777', SHIPPING_EMAIL, id='shipped-then-in_production',
+    ),
+    # Only without a number: with it the shipping email does not wait, and the customer reads the mistake.
+    pytest.param(
+        Order.Status.IN_PRODUCTION, Order.Status.SHIPPED, '', PRODUCTION_EMAIL, id='in_production-then-shipped',
+    ),
 ])
 def test_putting_the_right_status_back_does_not_repeat_its_email(
-    choose_status, email_queue, mailoutbox, right, mistake, told,
+    choose_status, email_queue, mailoutbox, right, mistake, number, told,
 ):
     """Its email had already gone out when someone chose the wrong status and put it back."""
-    order = OrderFactory(tracking_number='GUIA-7777')
+    order = OrderFactory(tracking_number=number)
     put_back_at = SHIPPED_AT + timedelta(hours=1, minutes=5)
     choose_status(order, right, at=SHIPPED_AT)
     choose_status(order, mistake, at=SHIPPED_AT + timedelta(hours=1))
@@ -414,15 +423,18 @@ def test_number_saved_while_the_order_was_put_back_reaches_the_customer_once(
     ]
 
 
-def test_shipping_for_real_after_a_corrected_mistake_is_told_once(choose_status, pay_online, email_queue, mailoutbox):
-    """Shipped by mistake just after the payment. The next day it goes into production and ships."""
-    order = OrderFactory(tracking_number='GUIA-7777')
+def test_shipping_for_real_after_a_corrected_mistake_is_told_once(
+    choose_status, pay_online, save_tracking_number, email_queue, mailoutbox,
+):
+    """Shipped by mistake just after the payment. The next day it goes into production and ships, with its number."""
+    order = OrderFactory()
     shipped_at = SHIPPED_AT + timedelta(hours=27)
     pay_online(order, at=SHIPPED_AT)
     choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT + timedelta(hours=1))
     choose_status(order, Order.Status.PAYMENT_CONFIRMED, at=SHIPPED_AT + timedelta(hours=1, minutes=5))
     run_due_emails(email_queue, at=SHIPPED_AT + timedelta(hours=24))
     choose_status(order, Order.Status.IN_PRODUCTION, at=SHIPPED_AT + timedelta(hours=25))
+    save_tracking_number(order, 'GUIA-7777', at=shipped_at - timedelta(minutes=1))
     choose_status(order, Order.Status.SHIPPED, at=shipped_at)
 
     run_two_days(email_queue, after=shipped_at)
@@ -445,6 +457,20 @@ def test_customer_told_the_wrong_status_gets_the_right_one(choose_status, email_
     run_two_days(email_queue, after=put_back_at)
 
     # Bug it catches: a customer left waiting for a parcel that has not left the shop.
+    assert emails_to_the_customer(mailoutbox, order) == [PRODUCTION_EMAIL, SHIPPING_EMAIL, PRODUCTION_EMAIL]
+
+
+def test_mistake_told_with_a_number_is_corrected_the_next_day(choose_status, email_queue, mailoutbox):
+    """The shipping email that carries a number does not wait, so one sent by mistake cannot be stopped."""
+    order = OrderFactory(tracking_number='GUIA-7777')
+    put_back_at = SHIPPED_AT + timedelta(hours=1, minutes=5)
+    choose_status(order, Order.Status.IN_PRODUCTION, at=SHIPPED_AT)
+    choose_status(order, Order.Status.SHIPPED, at=SHIPPED_AT + timedelta(hours=1))
+    choose_status(order, Order.Status.IN_PRODUCTION, at=put_back_at)
+
+    run_two_days(email_queue, after=put_back_at)
+
+    # Bug it catches: the correction dropped as a repeated email, and a customer left waiting for the parcel.
     assert emails_to_the_customer(mailoutbox, order) == [PRODUCTION_EMAIL, SHIPPING_EMAIL, PRODUCTION_EMAIL]
 
 
