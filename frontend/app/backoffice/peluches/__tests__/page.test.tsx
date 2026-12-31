@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from '@jest/globals'
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 
 jest.mock('@/lib/services/peluchService', () => ({
   peluchService: {
@@ -15,11 +16,13 @@ jest.mock('@/lib/services/peluchAdminService', () => ({
   },
 }))
 
+import { peluchAdminService } from '@/lib/services/peluchAdminService'
 import { peluchService } from '@/lib/services/peluchService'
 import PeluchesAdminPage from '../page'
 
 const mockListPeluches = peluchService.listPeluches as jest.Mock
 const mockGetCategories = peluchService.getCategories as jest.Mock
+const mockDelete = peluchAdminService.delete as jest.Mock
 
 const basePeluch = {
   id: 1,
@@ -67,5 +70,33 @@ describe('PeluchesAdminPage', () => {
     mockListPeluches.mockResolvedValue([{ ...basePeluch, is_active: false }])
     render(<PeluchesAdminPage />)
     expect(await screen.findByText('Borrador')).toBeInTheDocument()
+  })
+
+  it.each([
+    {
+      shown: 'the reason of the server when the peluche has orders',
+      response: { status: 409, data: { detail: 'Este peluche ya tiene pedidos y no se puede borrar.' } },
+      message: 'Este peluche ya tiene pedidos y no se puede borrar.',
+    },
+    {
+      shown: 'the general message for any other answer',
+      response: { status: 404, data: { detail: 'Not found.' } },
+      message: 'No se pudo eliminar el peluche.',
+    },
+    { shown: 'the general message when there is no answer', response: undefined, message: 'No se pudo eliminar el peluche.' },
+  ])('keeps the row and shows $shown', async ({ response, message }) => {
+    mockListPeluches.mockResolvedValue([basePeluch])
+    mockDelete.mockRejectedValue({ response })
+    const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => {})
+    const user = userEvent.setup()
+    render(<PeluchesAdminPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Eliminar' }))
+    await user.click(screen.getByRole('button', { name: 'Sí' }))
+
+    expect(await screen.findByRole('button', { name: 'Eliminar' })).toBeInTheDocument()
+    expect(screen.getByText('Osito Test')).toBeInTheDocument()
+    expect(alertSpy.mock.calls).toEqual([[message]])
+    alertSpy.mockRestore()
   })
 })
