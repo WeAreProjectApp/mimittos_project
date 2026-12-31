@@ -252,6 +252,15 @@ def test_calculate_deposit_rounds_to_nearest_100():
     assert result % 100 == 0
 
 
+@override_settings(DEPOSIT_PERCENTAGE=50)
+@pytest.mark.parametrize(('total', 'deposit'), [
+    (8500, 4200), (8700, 4400), (28500, 14200), (35500, 17800), (1700, 800),
+])
+def test_a_half_that_ends_in_50_goes_to_the_even_hundred(total, deposit):
+    """Catches: the shop starts to charge one amount and the site to show another. pricing.test.ts holds the same table."""
+    assert OrderService.calculate_deposit(total) == deposit
+
+
 @pytest.mark.django_db
 @override_settings(DEPOSIT_PERCENTAGE=30)
 def test_calculate_deposit_uses_deposit_percentage_setting():
