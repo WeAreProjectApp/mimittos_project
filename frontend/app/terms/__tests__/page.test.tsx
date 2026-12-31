@@ -16,6 +16,22 @@ describe('TermsPage', () => {
     )
   })
 
+  it('describes the two ways to pay and the means that Wompi offers', () => {
+    // Fails if the terms name a fixed deposit, or a way to pay that the shop does not have.
+    render(<TermsPage />)
+    expect(screen.getByText(/eliges una de dos formas de pago/)).toHaveTextContent(
+      'El pago en línea se hace por Wompi, con tarjeta de crédito o débito, PSE, Nequi o Bancolombia.',
+    )
+  })
+
+  it('says what a customer gets back when a peluch comes with a defect', () => {
+    // Fails if the terms promise the new peluch and the money at once, or speak only of the deposit.
+    render(<TermsPage />)
+    expect(screen.getByText(/no aceptamos devoluciones por cambio de opinión/)).toHaveTextContent(
+      'lo reemplazamos sin costo alguno o, si lo prefieres, te devolvemos todo lo que pagaste.',
+    )
+  })
+
   it('renders a contact page link at the bottom', () => {
     render(<TermsPage />)
     expect(screen.getByRole('link', { name: /Contáctanos/i })).toHaveAttribute('href', '/contact')
