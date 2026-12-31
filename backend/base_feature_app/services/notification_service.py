@@ -358,12 +358,27 @@ class NotificationService:
 
     @staticmethod
     def notify_payment_review(order: Order, reference: str, provider_id: str, reason: str) -> bool:
-        """Tell staff about an approved charge that needs a person."""
+        """Tell staff about a charge that needs a person: an approval that did not fit, or a voided payment."""
         admin_email = getattr(settings, 'ADMIN_EMAIL', '')
         if not admin_email:
             return False
         situation = PAYMENT_REVIEW_SITUATIONS.get(reason, 'requiere revisión manual')
-        if reason == 'earlier_attempt':
+        what_happened = (
+            f'Wompi aprobó la transacción {provider_id} (referencia {reference}) del pedido '
+            f'{order.order_number}, que {situation}.'
+        )
+        summary = f'Wompi aprobó un cobro del pedido {order.order_number}, que {situation}.'
+        preheader = f'Cobro aprobado del pedido {order.order_number} pendiente de revisión.'
+        if reason == 'payment_voided':
+            what_happened = (
+                f'Wompi anuló el pago del pedido {order.order_number} '
+                f'(transacción {provider_id}, referencia {reference}).'
+            )
+            summary = f'Wompi anuló el pago del pedido {order.order_number}.'
+            preheader = f'Pago anulado del pedido {order.order_number} pendiente de revisión.'
+            outcome = 'No se modificó el pedido ni el pago.'
+            what_to_do = 'Revísalo en el panel y cambia su estado si corresponde.'
+        elif reason == 'earlier_attempt':
             outcome = 'El pedido quedó pagado con este cobro.'
             what_to_do = 'Revisa en el panel de Wompi que no haya otro cobro aprobado del mismo pedido.'
         else:
@@ -373,8 +388,7 @@ class NotificationService:
             )
         subject = f'Revisar pago Wompi — {order.order_number}'
         body = (
-            f'Wompi aprobó la transacción {provider_id} (referencia {reference}) del pedido '
-            f'{order.order_number}, que {situation}.\n\n'
+            f'{what_happened}\n\n'
             f'Estado actual del pedido: {order.get_status_display()}. {outcome}\n'
             f'{what_to_do}'
         )
@@ -382,7 +396,7 @@ class NotificationService:
         html = render_email_html(
             heading=f'Revisar pago — {order.order_number}',
             paragraphs=[
-                f'Wompi aprobó un cobro del pedido {order.order_number}, que {situation}.',
+                summary,
                 f'{outcome} {what_to_do}',
             ],
             details=[
@@ -392,7 +406,7 @@ class NotificationService:
                 {'label': 'Transacción Wompi', 'value': provider_id},
             ],
             cta={'text': 'Abrir panel', 'url': f'{frontend_url}/backoffice/pedidos'},
-            preheader=f'Cobro aprobado del pedido {order.order_number} pendiente de revisión.',
+            preheader=preheader,
             subject=subject,
         )
         try:
