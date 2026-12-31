@@ -37,7 +37,7 @@ const SECTIONS = [
   },
   {
     title: '8. Envíos',
-    content: 'Actualmente hacemos envíos a todo el territorio colombiano. El costo de envío varía según la ciudad destino y se calcula al momento del checkout. Los pedidos superiores a $300.000 tienen envío gratis a ciudades principales. No realizamos envíos internacionales por el momento.',
+    content: 'Actualmente hacemos envíos a todo el territorio colombiano, sin costo. Si algún peluche llega a tener un costo de envío, lo verás en el carrito antes de pagar: se paga junto con el saldo al recibirlo, o en ese mismo momento si pagas todo tu pedido. No realizamos envíos internacionales por el momento.',
   },
   {
     title: '9. Contacto y soporte',

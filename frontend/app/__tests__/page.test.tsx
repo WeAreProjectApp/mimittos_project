@@ -64,6 +64,15 @@ describe('HomePage', () => {
     expect(screen.getByText(/puedo personalizar/i)).toBeInTheDocument()
   })
 
+  it('answers that the shipping is free, and where the cost of one would show', () => {
+    // Fails if the answer promises again a price by city, or a payment to the carrier, that the cart does not follow.
+    render(<HomePage />)
+    fireEvent.click(screen.getByText(/Cuánto vale el envío/i))
+    expect(screen.getByText(/Es gratis a toda Colombia/)).toHaveTextContent(
+      '¡Es gratis a toda Colombia! 🎉 Si algún peluche llega a tener un costo de envío, lo ves en el carrito antes de pagar.',
+    )
+  })
+
   it('hides first FAQ answer after clicking its container', () => {
     // quality: allow-negation-only (the answer is present before the click and its removal is the accordion contract)
     render(<HomePage />)

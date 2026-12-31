@@ -138,6 +138,31 @@ describe('PeluchDetailPage', () => {
     })
   })
 
+  it('adds the shipping of each peluch to what is paid on delivery', async () => {
+    // Fails if the page announces less to pay on delivery than the cart asks for.
+    const [small, medium] = mockPeluchDetail.size_prices
+    mockPeluchService.getPeluchBySlug.mockResolvedValue({
+      ...mockPeluchDetail, size_prices: [{ ...small, shipping_cost: 12000 }, medium],
+    })
+    render(<PeluchDetailPage />)
+
+    await userEvent.click(await screen.findByRole('button', { name: '+' }))
+
+    // Two of 85000 with half paid now, and 12000 of shipping for each.
+    expect(screen.getByText('Paga $109.000 al recibir (con envío)')).toBeInTheDocument()
+  })
+
+  it('adds nothing on delivery for a size with free shipping', async () => {
+    // Fails if the page charges a shipping that the cart gives for free.
+    const [small, medium] = mockPeluchDetail.size_prices
+    mockPeluchService.getPeluchBySlug.mockResolvedValue({
+      ...mockPeluchDetail, size_prices: [{ ...small, free_shipping: true, shipping_cost: 12000 }, medium],
+    })
+    render(<PeluchDetailPage />)
+
+    expect(await screen.findByText('Paga $42.500 al recibir')).toBeInTheDocument()
+  })
+
   it('renders color section header', async () => {
     mockPeluchService.getPeluchBySlug.mockResolvedValue(mockPeluchDetail)
     render(<PeluchDetailPage />)
