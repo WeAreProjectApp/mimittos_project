@@ -9,6 +9,7 @@ import { paymentService } from '@/lib/services/paymentService'
 import { useCartStore } from '@/lib/stores/cartStore'
 import OrderAccessRecovery from '@/components/orders/OrderAccessRecovery'
 import { forgetOrderAccess, isOrderAccessRequired } from '@/lib/utils/orderAccess'
+import { keepSignUpEmail } from '@/lib/utils/signUpEmail'
 
 type PaymentOutcome = 'pending' | 'approved' | 'declined'
 
@@ -351,7 +352,8 @@ function OrderConfirmedContent() {
                 Regístrate con{customerEmail ? <> el correo <strong>{customerEmail}</strong></> : ' el correo que usaste para comprar'} y este pedido aparecerá automáticamente en tu perfil.
               </div>
               <Link
-                href={`/sign-up${customerEmail ? `?email=${encodeURIComponent(customerEmail)}` : ''}`}
+                href="/sign-up"
+                onClick={() => keepSignUpEmail(customerEmail)}
                 style={{ display: 'inline-block', padding: '8px 18px', borderRadius: 999, background: '#512DA8', color: '#fff', fontFamily: "'Quicksand', sans-serif", fontWeight: 700, fontSize: 13, textDecoration: 'none' }}
               >
                 Crear cuenta →
