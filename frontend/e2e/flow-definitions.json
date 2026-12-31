@@ -170,10 +170,11 @@
         "shared"
       ],
       "priority": "P4",
-      "description": "Footer element is visible on the home page",
+      "description": "The footer links open their pages, and its last line shows the year of the visit",
       "expectedSpecs": 1,
       "outcomes": [
-        "success"
+        "success",
+        "display"
       ]
     },
     "catalog-browse": {

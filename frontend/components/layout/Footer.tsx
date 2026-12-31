@@ -1,7 +1,15 @@
+'use client'
+
 import Image from 'next/image'
 import Link from 'next/link'
+import { useEffect, useState } from 'react'
 
 export default function Footer() {
+  // The pages are built ahead of time: taken while rendering, the year would be the one of the last deployment.
+  const [year, setYear] = useState<number>()
+
+  useEffect(() => setYear(new Date().getFullYear()), [])
+
   return (
     <footer style={{ background: 'var(--cream-peach)', marginTop: 0 }} className="pt-12 sm:pt-16 lg:pt-[70px] pb-8">
       <div className="mx-auto px-4 sm:px-8 lg:px-10" style={{ maxWidth: 1360 }}>
@@ -77,7 +85,7 @@ export default function Footer() {
         </div>
 
         <div style={{ borderTop: '1px solid rgba(212,132,138,.2)', paddingTop: 24, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, fontSize: 13, color: 'var(--gray-warm)' }}>
-          <div>© 2026 MIMITTOS · Más que un peluche, un recuerdo · Hecho con ♡ en Colombia</div>
+          <div>© {year} MIMITTOS · Más que un peluche, un recuerdo · Hecho con ♡ en Colombia</div>
           <div style={{ display: 'flex', gap: 18 }}>
             <Link href="/terms" style={{ color: 'var(--gray-warm)' }}>Términos y Condiciones</Link>
             <Link href="/terms" style={{ color: 'var(--gray-warm)' }}>Política de Privacidad</Link>

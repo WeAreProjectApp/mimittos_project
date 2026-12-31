@@ -38,6 +38,15 @@ test.describe('Navigation', () => {
     await expect(page).toHaveURL(/.*contact/);
   });
 
+  test('should show the year of the visit in the footer', { tag: [...NAVIGATION_FOOTER, '@outcome:display'] }, async ({ page }) => {
+    // Fails if the footer keeps the year of the last deployment: the pages are built before anybody opens them.
+    // quality: allow-no-interaction (the footer line depends only on the date of the visit)
+    await page.clock.setFixedTime(new Date('2031-06-15T12:00:00Z'));
+    await page.goto('/');
+
+    await expect(page.getByRole('contentinfo')).toContainText('© 2031 MIMITTOS');
+  });
+
   test('should navigate between pages via the header nav', { tag: [...NAVIGATION_BETWEEN_PAGES, '@outcome:success'] }, async ({ page }) => {
     await page.goto('/');
     await waitForPageLoad(page);
