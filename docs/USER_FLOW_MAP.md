@@ -455,7 +455,7 @@ Un código incorrecto, vencido, utilizado o de recuperación de contraseña rech
 1. User views a peluch on `/peluches/[slug]`.
 2. User selects size and color.
 3. User clicks **Agregar** button.
-4. `cartStore.addToCart(cartItem)` adds a `CartItem` keyed by `peluch_id+size_id+color_id`.
+4. `cartStore.addToCart(cartItem)` adds a line with its own `cart_line_id`.
 5. Cart state persists to `localStorage`.
 6. User can navigate to `/cart` to see the item.
 
@@ -463,8 +463,8 @@ Un código incorrecto, vencido, utilizado o de recuperación de contraseña rech
 
 | Condition | Behavior |
 |-----------|----------|
-| Same peluch+size+color already in cart | Quantity incremented |
-| Same peluch but different size or color | New separate entry added |
+| Same peluch, size, color, personalization and prices already in cart | Quantity incremented |
+| Any of them is different, such as another name in the huella | New separate line added |
 
 ---
 
@@ -482,9 +482,9 @@ Un código incorrecto, vencido, utilizado o de recuperación de contraseña rech
 **Steps:**
 
 1. User navigates to `/cart`.
-2. Cart displays each item: image, title, size/color, quantity input, **Eliminar** button, line total.
-3. **Update quantity:** User changes the number input → `cartStore.updateQuantity(key, qty)`.
-4. **Remove item:** User clicks **Eliminar** → `cartStore.removeFromCart(key)`.
+2. Cart displays each line: image, title, size/color, personalization, **−** and **+** buttons, **Eliminar** button, line total.
+3. **Update quantity:** User clicks **−** or **+** → `cartStore.updateQuantity(cartLineId, qty)`.
+4. **Remove item:** User clicks **Eliminar** → `cartStore.removeFromCart(cartLineId)`.
 5. **Subtotal** recalculates: `sum of (unit_price + personalization_cost) * quantity` per item.
 
 **Branching conditions:**
@@ -493,7 +493,8 @@ Un código incorrecto, vencido, utilizado o de recuperación de contraseña rech
 |-----------|----------|
 | Cart is empty | "Tu carrito está vacío." message |
 | Single item removed | If last item, shows empty cart message |
-| Quantity set to 0 or negative | Minimum enforced by `min={1}` on input |
+| **−** clicked with a quantity of 1 | Quantity stays at 1; only **Eliminar** removes the line |
+| A size charges its shipping | The balance reads **Saldo + envío al recibir**; with free shipping, **Saldo al recibir** |
 
 ---
 
@@ -540,6 +541,7 @@ navigating to payment. Later private requests send it as `X-Order-Access`.
 | Condition | Behavior |
 |-----------|----------|
 | Created | Store capability, then navigate to `/payment?order=...` |
+| Rejected quantity, peluch, size or color | Identify the affected line, preserve cart and offer **Revisar … en el carrito** |
 | Inaccessible personalization | Identify the affected line, preserve cart and offer **Volver a personalizar** |
 | Reupload | Preserve product, size, color and quantity before resubmitting |
 | Other API failure | Generic error; cart retained |
@@ -1668,10 +1670,12 @@ Convenciones: `@flow` desde el registro y `@outcome` inline; fixtures de red con
 ### checkout-personalization-media-recovery
 
 A rejected huella/audio reference is displayed on its exact checkout line with
-**Volver a personalizar**. Recovery opens `/peluches/[slug]?cartItem=<peluch>-<size>-<color>`,
+**Volver a personalizar**. Recovery opens `/peluches/[slug]?cartItem=<cart_line_id>`,
 locks the existing product/variant/quantity and uploads the replacement. Save
 changes only personalization fields/cost and returns to checkout with the
-other cart lines intact. Upload or order failure remains visible.
+other cart lines intact. Upload or order failure remains visible. A link of the
+older form, `<peluch>-<size>-<color>`, still opens its line, and asks which one
+when the cart holds several.
 
 ### app-peluch-audio
 

@@ -2,13 +2,14 @@ import { afterEach, describe, it, expect, beforeEach } from '@jest/globals'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import CheckoutPage from '../page'
-import { useCartStore } from '../../../lib/stores/cartStore'
+import { calcDeposit, calcShipping, useCartStore } from '../../../lib/stores/cartStore'
 import { orderService } from '../../../lib/services/orderService'
 import { forgetOrderAccess, getOrderAccessToken } from '../../../lib/utils/orderAccess'
 import { useRouter } from 'next/navigation'
 
 jest.mock('../../../lib/stores/cartStore', () => ({
   useCartStore: jest.fn(),
+  describeCartPersonalization: jest.requireActual('../../../lib/stores/cartStore').describeCartPersonalization,
   lineTotal: jest.fn((item: any) => (item.unit_price + item.personalization_cost) * item.quantity),
   calcDeposit: jest.fn(() => 0),
   calcShipping: jest.fn(() => 0),
@@ -26,11 +27,15 @@ jest.mock('next/navigation', () => ({
 }))
 
 const mockUseCartStore = useCartStore as unknown as jest.Mock
+const mockCalcDeposit = calcDeposit as jest.Mock
+const mockCalcShipping = calcShipping as jest.Mock
 const mockOrderService = orderService as jest.Mocked<typeof orderService>
 const mockUseRouter = useRouter as unknown as jest.Mock
 const futureExpiry = () => new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+const AUDIO_RETRY_MESSAGE = 'Vuelve a subir el audio de este peluche para completar tu pedido.'
 
 const peluchItem = {
+  cart_line_id: 'cl_00000000-0000-4000-8000-000000000001',
   peluch_id: 1, peluch_slug: 'osito-coral', title: 'Osito Coral',
   size_id: 2, size_label: 'Mediano',
   color_id: 1, color_name: 'Rosa Coral', color_hex: '#D4848A',
@@ -88,6 +93,19 @@ describe('CheckoutPage', () => {
     await waitFor(() => {
       expect(screen.getByText('Osito Coral')).toBeInTheDocument()
     })
+  })
+
+  it.each([
+    { shop: 'ships for free', shipping: 0, deposit: 'Hoy pagas solo el anticipo. El saldo ($64.000) se cancela al recibir.' },
+    { shop: 'charges the shipping', shipping: 12000, deposit: 'Hoy pagas solo el anticipo. El saldo + envío ($76.000) se cancela al recibir.' },
+  ])('says what is paid at delivery when the shop $shop', async ({ shipping, deposit }) => {
+    // Fails if the checkout names a shipping that nobody pays, or hides one that is charged.
+    mockCalcDeposit.mockReturnValueOnce(64000)
+    mockCalcShipping.mockReturnValueOnce(shipping)
+    setCartState({ items: [peluchItem], clearCart: jest.fn() })
+    render(<CheckoutPage />)
+
+    expect(await screen.findByText(/^Hoy pagas solo el anticipo/)).toHaveTextContent(deposit)
   })
 
   it('enables submit button after accepting terms', async () => {
@@ -211,16 +229,22 @@ describe('CheckoutPage', () => {
     jest.restoreAllMocks()
   })
 
-  it('preserves cart state for indexed media recovery', async () => {
+  // DRF 3.18 sends {"items": {"1": {...}}} with only the invalid lines; the array shape is the older format.
+  const mediaErrorBodies = [
+    { shape: 'the indexed object sent by the API', items: { 1: { audio_media_id: [AUDIO_RETRY_MESSAGE] } } },
+    { shape: 'a per-line array', items: [{}, { audio_media_token: [AUDIO_RETRY_MESSAGE] }] },
+  ]
+
+  it.each(mediaErrorBodies)('attaches media recovery to the failed line from $shape', async ({ items }) => {
     // Fails if an indexed error is attached to the first cart line instead of its failed variant.
     const clearCart = jest.fn()
     const unaffectedItem = { ...peluchItem, quantity: 1 }
     const failedItem = {
-      ...peluchItem, peluch_id: 2, peluch_slug: 'conejo-lila', title: 'Conejo Lila',
+      ...peluchItem, cart_line_id: 'cl_00000000-0000-4000-8000-000000000002', peluch_id: 2, peluch_slug: 'conejo-lila', title: 'Conejo Lila',
       size_id: 5, size_label: 'Grande', color_id: 7, color_name: 'Lila', quantity: 2,
     }
     setCartState({ items: [unaffectedItem, failedItem], clearCart })
-    mockOrderService.createOrder.mockRejectedValueOnce({ response: { data: { items: [{}, { audio_media_token: ['Vuelve a cargar tu audio.'] }] } } })
+    mockOrderService.createOrder.mockRejectedValueOnce({ response: { data: { items } } })
     jest.spyOn(HTMLFormElement.prototype, 'checkValidity').mockReturnValue(true)
     jest.spyOn(HTMLFormElement.prototype, 'reportValidity').mockReturnValue(true)
 
@@ -233,8 +257,8 @@ describe('CheckoutPage', () => {
 
     expect(await screen.findByText('Actualiza los archivos de los productos indicados para continuar. Tu carrito se conserva.')).toBeInTheDocument()
     const recoveryLink = screen.getByRole('link', { name: 'Volver a personalizar Conejo Lila' })
-    expect(recoveryLink).toHaveAttribute('href', '/peluches/conejo-lila?cartItem=2-5-7')
-    expect(recoveryLink.parentElement).toHaveTextContent('Vuelve a cargar tu audio.')
+    expect(recoveryLink).toHaveAttribute('href', '/peluches/conejo-lila?cartItem=cl_00000000-0000-4000-8000-000000000002')
+    expect(recoveryLink.parentElement).toHaveTextContent(AUDIO_RETRY_MESSAGE)
     expect(screen.queryByRole('link', { name: 'Volver a personalizar Osito Coral' })).not.toBeInTheDocument()
     expect(mockOrderService.createOrder).toHaveBeenCalledWith(expect.objectContaining({ items: [
       expect.objectContaining({ peluch_id: 1, size_id: 2, color_id: 1, quantity: 1 }),
@@ -243,4 +267,97 @@ describe('CheckoutPage', () => {
     expect(clearCart).not.toHaveBeenCalled()
     jest.restoreAllMocks()
   })
+
+  const cartValidationFields = [
+    { field: 'quantity', message: 'Puedes pedir hasta 10 unidades de este peluche.' },
+    { field: 'peluch_id', message: 'Peluche no encontrado.' },
+    { field: 'size_id', message: 'Este tamaño no está disponible para este peluche.' },
+    { field: 'color_id', message: 'Este color no está disponible para este peluche.' },
+    { field: 'has_huella', message: 'Este peluche no ofrece personalización de huella.' },
+    { field: 'has_audio', message: 'Este peluche no ofrece audio personalizado.' },
+  ]
+  const cartErrorBodies = cartValidationFields.flatMap(({ field, message }) => [
+    { field, shape: 'indexed object', message, items: { 1: { [field]: [message] } } },
+    { field, shape: 'legacy array', message, items: [{}, { [field]: [message] }] },
+  ])
+
+  it.each(cartErrorBodies)('shows the $field rejection from $shape on its cart line', async ({ message, items }) => {
+    // Catches non-media errors being discarded after a valid HTTP 400 response.
+    const clearCart = jest.fn()
+    const push = jest.fn()
+    mockUseRouter.mockReturnValue({ push })
+    const failedItem = { ...peluchItem, cart_line_id: 'cl_00000000-0000-4000-8000-000000000002', peluch_id: 2, title: 'Conejo Lila', quantity: 11 }
+    setCartState({ items: [peluchItem, failedItem], clearCart })
+    mockOrderService.createOrder.mockRejectedValueOnce({ response: { data: { items } } })
+
+    render(<CheckoutPage />)
+    fireEvent.click(await screen.findByRole('checkbox'))
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('button', { name: /Ir a pagar/i }).closest('form')!)
+    })
+
+    const recoveryLink = await screen.findByRole('link', { name: 'Revisar Conejo Lila en el carrito' })
+    expect(recoveryLink).toHaveAttribute('href', '/cart')
+    expect(recoveryLink.parentElement).toHaveTextContent(message)
+    expect(screen.queryByRole('link', { name: 'Revisar Osito Coral en el carrito' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Volver a personalizar/ })).not.toBeInTheDocument()
+    expect(mockOrderService.createOrder).toHaveBeenCalledWith(expect.objectContaining({ items: [peluchItem, failedItem] }))
+    expect(clearCart).not.toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('keeps media recovery available for a line with a quantity rejection', async () => {
+    // Both corrections must remain reachable when DRF reports both types of error.
+    const clearCart = jest.fn()
+    const failedItem = { ...peluchItem, quantity: 11 }
+    setCartState({ items: [failedItem], clearCart })
+    mockOrderService.createOrder.mockRejectedValueOnce({ response: { data: { items: { 0: {
+      quantity: ['Puedes pedir hasta 10 unidades de este peluche.'],
+      audio_media_id: [AUDIO_RETRY_MESSAGE],
+    } } } } })
+
+    render(<CheckoutPage />)
+    fireEvent.click(await screen.findByRole('checkbox'))
+    await act(async () => {
+      fireEvent.submit(screen.getByRole('button', { name: /Ir a pagar/i }).closest('form')!)
+    })
+
+    expect(await screen.findByRole('link', { name: 'Revisar Osito Coral en el carrito' })).toHaveAttribute('href', '/cart')
+    const mediaLink = screen.getByRole('link', { name: 'Volver a personalizar Osito Coral' })
+    expect(mediaLink).toHaveAttribute('href', '/peluches/osito-coral?cartItem=cl_00000000-0000-4000-8000-000000000001')
+    expect(mediaLink.parentElement).toHaveTextContent(AUDIO_RETRY_MESSAGE)
+    expect(clearCart).not.toHaveBeenCalled()
+  })
+
+  const checkoutFieldLabels = [
+    'Nombre completo', 'Correo electrónico', 'Celular', 'Departamento',
+    'Ciudad', 'Código postal', 'Dirección completa', 'Notas para el pedido (opcional)',
+  ]
+
+  it.each(checkoutFieldLabels)('renders the %s field at 16px to prevent iOS focus zoom', async (label) => {
+    // Fails if a checkout field drops below 16px, which makes iOS Safari zoom in on focus (FORM-3).
+    setCartState({ items: [peluchItem], clearCart: jest.fn() })
+    render(<CheckoutPage />)
+
+    expect(await screen.findByLabelText(label)).toHaveStyle({ fontSize: '16px' })
+  })
+
+it('links the rejected named sibling by its stable identity', async () => {
+  // Catches recovery choosing the first SKU match instead of the rejected Sol line.
+  jest.spyOn(HTMLFormElement.prototype, 'checkValidity').mockReturnValue(true)
+  jest.spyOn(HTMLFormElement.prototype, 'reportValidity').mockReturnValue(true)
+  const luna = { ...peluchItem, has_huella: true, huella_type: 'name', huella_text: 'Luna' }
+  const sol = { ...luna, cart_line_id: 'cl_00000000-0000-4000-8000-000000000002', huella_text: 'Sol' }
+  setCartState({ items: [luna, sol], clearCart: jest.fn() })
+  mockOrderService.createOrder.mockRejectedValueOnce({ response: { data: { items: { 1: { audio_media_id: [AUDIO_RETRY_MESSAGE] } } } } })
+  await act(async () => { render(<CheckoutPage />) })
+  fireEvent.click(await screen.findByRole('checkbox'))
+  await act(async () => { fireEvent.submit(screen.getByRole('button', { name: /Ir a pagar/i }).closest('form')!) })
+
+  expect(await screen.findByRole('link', { name: 'Volver a personalizar Osito Coral' })).toHaveAttribute('href', '/peluches/osito-coral?cartItem=cl_00000000-0000-4000-8000-000000000002')
+  expect(screen.getByRole('group', { name: 'Osito Coral Nombre: Luna' })).toHaveTextContent('Nombre: Luna')
+  expect(screen.getByRole('group', { name: 'Osito Coral Nombre: Sol' })).toHaveTextContent(AUDIO_RETRY_MESSAGE)
+  expect(mockOrderService.createOrder).toHaveBeenCalledWith(expect.objectContaining({ items: [luna, sol] }))
+})
+
 })
