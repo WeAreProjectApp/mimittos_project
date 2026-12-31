@@ -1,5 +1,5 @@
 import { test, expect } from '../test-with-coverage';
-import { waitForPageLoad, testCheckoutData } from '../fixtures';
+import { addToCart, waitForPageLoad, testCheckoutData } from '../fixtures';
 import { CHECKOUT_FORM_DISPLAY, CHECKOUT_FORM_VALIDATION, CHECKOUT_FORM_FILL, CHECKOUT_WOMPI_REDIRECT } from '../helpers/flow-tags';
 
 test.describe('Checkout Flow', () => {
@@ -164,28 +164,25 @@ test.describe('Checkout Flow', () => {
     await expect(submitBtn).toBeDisabled();
   });
 
-  test('should accept valid checkout data', { tag: [...CHECKOUT_FORM_FILL] }, async ({ page }) => {
+  test('should accept valid checkout data', { tag: [...CHECKOUT_FORM_FILL, '@outcome:success'] }, async ({ page }) => {
+    // Fails if a field loses what the customer types, or if complete data do not let the order go on.
+    const title = await addToCart(page);
     await page.goto('/checkout');
-    await waitForPageLoad(page);
-    await expect(page).toHaveURL(/.*checkout/);
+    // The order appears once the page has read the saved cart: from then on the fields keep what is typed.
+    await expect(page.getByText(title, { exact: true })).toBeVisible();
 
-    // quality: allow-fragile-selector (email input scoped by type attribute)
-    const emailInput = page.locator('input[type="email"]').first();
-    if (await emailInput.isVisible()) {
-      await emailInput.fill(testCheckoutData.email);
-    }
+    await page.getByLabel('Nombre completo', { exact: true }).fill('Ana López');
+    await page.getByLabel('Correo electrónico', { exact: true }).fill(testCheckoutData.email);
+    await page.getByLabel('Celular', { exact: true }).fill('3001234567');
+    await page.getByLabel('Departamento', { exact: true }).selectOption('Antioquia');
+    await page.getByLabel('Ciudad', { exact: true }).selectOption('Medellín');
+    await page.getByLabel('Código postal', { exact: true }).fill(testCheckoutData.postal_code);
+    await page.getByLabel('Dirección completa', { exact: true }).fill(testCheckoutData.address);
+    await page.getByRole('checkbox').check();
 
-    // Fill address (identified by placeholder)
-    const addressInput = page.getByPlaceholder('Calle 50 # 40-20, Apto 301');
-    if (await addressInput.isVisible()) {
-      await addressInput.fill(testCheckoutData.address);
-    }
-
-    // Fill postal code (identified by placeholder)
-    const postalInput = page.getByPlaceholder('050001');
-    if (await postalInput.isVisible()) {
-      await postalInput.fill(testCheckoutData.postal_code);
-    }
+    await expect(page.getByLabel('Ciudad', { exact: true })).toHaveValue('Medellín');
+    await expect(page.getByLabel('Dirección completa', { exact: true })).toHaveValue(testCheckoutData.address);
+    await expect(page.getByRole('button', { name: /^Ir a pagar/ })).toBeEnabled();
   });
 
   // quality: disable test_too_long (full checkout journey: cart → form → API mock → payment step)

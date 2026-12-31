@@ -97,6 +97,7 @@ export const AUTH_REGISTRATION_VERIFY = ['@flow:auth-registration-verify', '@mod
 export const AUTH_GOOGLE_LOGIN = ['@flow:auth-google-login', '@module:auth', '@priority:P2'];
 
 // ── Reviews ──
+export const REVIEW_DISPLAY = ['@flow:review-display', '@module:reviews', '@priority:P2'];
 export const REVIEW_SUBMIT = ['@flow:review-submit', '@module:reviews', '@priority:P2'];
 
 // ── Backoffice (catalog management) ──
