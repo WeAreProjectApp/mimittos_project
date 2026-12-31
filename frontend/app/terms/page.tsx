@@ -17,7 +17,7 @@ const SECTIONS = [
   },
   {
     title: '3. Tiempos de producción y entrega',
-    content: 'El tiempo de producción estándar es de 4 a 6 días hábiles desde la confirmación del pago del abono. El tiempo de entrega depende de tu ciudad y oscila entre 2 y 5 días hábiles adicionales. Recibirás notificaciones por correo y WhatsApp en cada etapa del proceso.',
+    content: 'El tiempo de producción estándar es de 4 a 6 días hábiles desde la confirmación de tu pago. El tiempo de entrega depende de tu ciudad y oscila entre 2 y 5 días hábiles adicionales. Te avisamos por correo cuando confirmamos tu pago y cuando despachamos tu pedido, y te mandamos su número de guía en cuanto está disponible. Además, en la página de seguimiento puedes ver en qué etapa va.',
   },
   {
     title: '4. Política de personalización',

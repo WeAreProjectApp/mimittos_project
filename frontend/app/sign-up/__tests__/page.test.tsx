@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import SignUpPage from '../page';
 import { useAuthStore } from '../../../lib/stores/authStore';
 import { api } from '../../../lib/services/http';
+import { keepSignUpEmail, takeSignUpEmail } from '../../../lib/utils/signUpEmail';
 import { useRouter } from 'next/navigation';
 
 jest.mock('react-google-recaptcha', () => {
@@ -25,7 +26,6 @@ jest.mock('../../../lib/services/http', () => ({
 
 jest.mock('next/navigation', () => ({
   useRouter: jest.fn(),
-  useSearchParams: jest.fn(() => ({ get: () => null })),
 }));
 
 jest.mock('../../../lib/stores/authStore', () => ({
@@ -61,6 +61,33 @@ describe('SignUpPage', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('opens with the email kept by the order confirmation, and forgets it', async () => {
+    // Fails if a guest has to type the email of the order again, or if it stays in the tab.
+    setAuthStoreState({ signUp: jest.fn() });
+    mockUseRouter.mockReturnValue({ replace: jest.fn() });
+    keepSignUpEmail('maria@example.com');
+
+    render(<SignUpPage />);
+
+    expect(await screen.findByDisplayValue('maria@example.com')).toBeInTheDocument();
+    expect(takeSignUpEmail()).toBe('');
+  });
+
+  it('opens with an empty email when the browser blocks the storage of the tab', () => {
+    // Fails if whoever blocks storage gets an error page instead of the form.
+    setAuthStoreState({ signUp: jest.fn() });
+    mockUseRouter.mockReturnValue({ replace: jest.fn() });
+    const blocked = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+
+    try {
+      render(<SignUpPage />);
+
+      expect(screen.getByPlaceholderText('sofia@ejemplo.com')).toHaveValue('');
+    } finally {
+      blocked.mockRestore();
+    }
   });
 
   it('shows error when passwords do not match', async () => {

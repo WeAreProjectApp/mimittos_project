@@ -39,6 +39,7 @@ class FakeWompi:
         self.next_answer = None
         self.loses_the_answer = False
         self.is_silent = False
+        self.silent_about = ()  # ids or references that get no answer while the others do
         self.questions = 0
         self.on_question = lambda: None
         self.hidden = ()
@@ -67,7 +68,8 @@ class FakeWompi:
         """Give one charge by its id, or all the ones of a reference."""
         self.questions += 1
         self.on_question()
-        if self.is_silent:
+        asked = params['reference'] if params else url.rsplit('/', 1)[-1]
+        if self.is_silent or asked in self.silent_about:
             raise requests.ConnectTimeout('too slow')
         if params:
             return wompi_answer({'data': [
