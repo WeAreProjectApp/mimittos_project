@@ -8,6 +8,10 @@ from base_feature_app.serializers.user_create_update import UserCreateUpdateSeri
 from base_feature_app.serializers.user_detail import UserDetailSerializer
 from base_feature_app.serializers.user_list import UserListSerializer
 
+# The whole team sees the accounts. Only the main one creates, changes or deletes them, so it decides who enters the panel.
+MAIN_ACCOUNT_REQUIRED = 'Only the main account can change who has access.'
+OWN_ACCESS_KEPT = 'The main account cannot remove its own access.'
+
 
 @api_view(['GET', 'POST'])
 @permission_classes([AllowAny])
@@ -23,6 +27,9 @@ def users(request):
         serializer = UserListSerializer(queryset, many=True, context={'request': request})
         return Response(serializer.data, status=status.HTTP_200_OK)
 
+    if not request.user.is_superuser:
+        return Response({'detail': MAIN_ACCOUNT_REQUIRED}, status=status.HTTP_403_FORBIDDEN)
+
     serializer = UserCreateUpdateSerializer(data=request.data)
     if serializer.is_valid():
         user = serializer.save()
@@ -37,8 +44,11 @@ def user_detail(request, user_id: int):
     if not request.user.is_authenticated:
         return Response({'detail': 'Authentication required.'}, status=status.HTTP_403_FORBIDDEN)
 
-    if request.method == 'GET' and not request.user.is_staff:
+    if not request.user.is_staff:
         return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
+
+    if request.method != 'GET' and not request.user.is_superuser:
+        return Response({'detail': MAIN_ACCOUNT_REQUIRED}, status=status.HTTP_403_FORBIDDEN)
 
     try:
         user = User.objects.get(id=user_id)
@@ -49,16 +59,20 @@ def user_detail(request, user_id: int):
         serializer = UserDetailSerializer(user, context={'request': request})
         return Response(serializer.data, status=status.HTTP_200_OK)
 
-    if request.method in {'PUT', 'PATCH', 'DELETE'} and not request.user.is_staff:
-        return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
+    is_own = user.pk == request.user.pk
 
     if request.method in {'PUT', 'PATCH'}:
         serializer = UserCreateUpdateSerializer(user, data=request.data, partial=(request.method == 'PATCH'))
         if serializer.is_valid():
+            if is_own and not all(serializer.validated_data.get(field, True) for field in ('is_staff', 'is_active')):
+                return Response({'detail': OWN_ACCESS_KEPT}, status=status.HTTP_400_BAD_REQUEST)
             user = serializer.save()
             detail = UserDetailSerializer(user, context={'request': request})
             return Response(detail.data, status=status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    if is_own:
+        return Response({'detail': OWN_ACCESS_KEPT}, status=status.HTTP_400_BAD_REQUEST)
 
     user.delete()
     return Response(status=status.HTTP_204_NO_CONTENT)

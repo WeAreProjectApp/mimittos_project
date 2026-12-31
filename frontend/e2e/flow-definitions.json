@@ -1244,7 +1244,7 @@
         "staff"
       ],
       "priority": "P3",
-      "description": "Staff clicks 'Hacer admin' or 'Hacer cliente' on a user row in /backoffice/usuarios; PATCH /api/users/{id}/ updates role and is_staff, and the row label switches",
+      "description": "The main account clicks 'Hacer admin' or 'Hacer cliente' on the row of another user in /backoffice/usuarios; PATCH /api/users/{id}/ updates role and is_staff, and the row label switches",
       "expectedSpecs": 1,
       "outcomes": [
         "success",
@@ -1258,7 +1258,7 @@
         "staff"
       ],
       "priority": "P3",
-      "description": "El staff cambia únicamente is_active; la verificación de correo se muestra como dato de sólo lectura y se conserva al actualizar el estado.",
+      "description": "La cuenta principal cambia únicamente is_active; la verificación de correo se muestra como dato de sólo lectura y se conserva al actualizar el estado.",
       "expectedSpecs": 1,
       "outcomes": [
         "success",

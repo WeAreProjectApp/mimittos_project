@@ -1018,6 +1018,8 @@ El staff abre Usuarios desde el menú del backoffice y ve una fila por usuario. 
 
 El bloqueo administrativo tiene precedencia sobre la verificación. La verificación es un dato de sólo lectura.
 
+Todo el staff ve la lista. La columna Acciones aparece sólo para la cuenta principal (`is_superuser`), y no en su propia fila.
+
 ---
 
 ## Public Module (Extended)
@@ -1415,7 +1417,7 @@ Staff clicks **Eliminar** on a category row. An inline "Sí / Cancelar" confirma
 | **Frontend route** | `/backoffice/usuarios` |
 | **API endpoints** | `PATCH /api/users/<id>/` |
 
-Staff clicks **Hacer admin** (or **Hacer cliente** if the user is already admin) on a user row. `userAdminService.update({ role, is_staff })` toggles between `customer/false` and `admin/true`. The row label and badge switch accordingly.
+The main account (`is_superuser`) clicks **Hacer admin** (or **Hacer cliente** if the user is already admin) on the row of another user. `userAdminService.update({ role, is_staff })` toggles between `customer/false` and `admin/true`. The row label and badge switch accordingly.
 
 ### backoffice-user-toggle-active
 
