@@ -245,7 +245,13 @@ class AnalyticsService:
         ])
 
         for order in orders.iterator(chunk_size=EXPORT_ORDER_CHUNK_SIZE):
-            for item in order.items.all():
+            # These are of the whole order: only in its first row, so that adding up a column counts each order once.
+            amounts = [
+                order.paid_online + order.balance_amount,  # `total_amount` is only the products.
+                order.paid_online if _money_came_in(order) else 0,
+                order.balance_amount,
+            ]
+            for position, item in enumerate(order.items.all()):
                 row = [
                     order.order_number,
                     timezone.localtime(order.created_at, SHOP_TIME_ZONE).strftime('%Y-%m-%d %H:%M'),
@@ -254,9 +260,7 @@ class AnalyticsService:
                     order.city,
                     order.department,
                     order.get_status_display(),
-                    order.paid_online + order.balance_amount,  # `total_amount` is only the products.
-                    order.paid_online if _money_came_in(order) else 0,
-                    order.balance_amount,
+                    *(amounts if position == 0 else [''] * len(amounts)),
                     order.tracking_number,
                     order.shipping_carrier,
                     item.peluch.title,
