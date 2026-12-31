@@ -1,15 +1,19 @@
 import csv
 import io
-from datetime import date
+from datetime import date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from django.db.models import Case, Count, DecimalField, Exists, F, OuterRef, Prefetch, Q, Sum, When
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
-from base_feature_app.models import Order, OrderItem, PageView, Peluch, WompiTransaction
+from base_feature_app.models import Order, OrderItem, OrderStatusHistory, PageView, Peluch, WompiTransaction
 
 
 EXPORT_ORDER_CHUNK_SIZE = 100
+
+# Where the shop is. The server keeps every date in UTC, and there a day ends at 7 p. m. of Bogota.
+SHOP_TIME_ZONE = ZoneInfo('America/Bogota')
 
 # What the customer paid online for an order: everything, or the deposit. The orders from before
 # `amount_paid_now` existed hold 0 there, and all of them are deposits.
@@ -24,6 +28,12 @@ def _money_came_in(order) -> bool:
     if order.status == Order.Status.CANCELLED:
         return order.payment_status == WompiTransaction.Status.APPROVED
     return order.status != Order.Status.PENDING_PAYMENT
+
+
+def _shop_day(day: date) -> tuple[datetime, datetime]:
+    """Return the moment when a day of the shop starts and the one when the next day does."""
+    start = datetime.combine(day, time.min, tzinfo=SHOP_TIME_ZONE)
+    return start, start + timedelta(days=1)
 
 
 def _csv_safe_cell(value):
@@ -41,20 +51,26 @@ class AnalyticsService:
     @staticmethod
     def get_kpis(for_date: date = None) -> dict:
         if for_date is None:
-            for_date = timezone.now().date()
+            for_date = timezone.localdate(timezone=SHOP_TIME_ZONE)
+        start, end = _shop_day(for_date)
+        paid_statuses = [
+            Order.Status.PAYMENT_CONFIRMED,
+            Order.Status.IN_PRODUCTION,
+            Order.Status.SHIPPED,
+            Order.Status.DELIVERED,
+        ]
+        # The money came in with the first change to one of those statuses. The date of the order itself moves with
+        # every later change, and an order can also go back to a status that it already had.
+        became_paid = OrderStatusHistory.objects.filter(order=OuterRef('pk'), new_status__in=paid_statuses)
 
         kpis = Order.objects.aggregate(
-            new_orders=Count('pk', filter=Q(created_at__date=for_date)),
+            new_orders=Count('pk', filter=Q(created_at__gte=start, created_at__lt=end)),
             confirmed_deposits=Sum(
                 PAID_ONLINE,
                 filter=Q(
-                    status__in=[
-                        Order.Status.PAYMENT_CONFIRMED,
-                        Order.Status.IN_PRODUCTION,
-                        Order.Status.SHIPPED,
-                        Order.Status.DELIVERED,
-                    ],
-                    updated_at__date=for_date,
+                    Exists(became_paid.filter(changed_at__gte=start, changed_at__lt=end)),
+                    ~Exists(became_paid.filter(changed_at__lt=start)),
+                    status__in=paid_statuses,
                 ),
             ),
             in_production=Count('pk', filter=Q(status=Order.Status.IN_PRODUCTION)),
