@@ -89,6 +89,15 @@ describe('TrackingPage', () => {
     expect(await screen.findByRole('link', { name: link })).toHaveAttribute('href', '/payment?order=ORD-UNPAID')
   })
 
+  it('says whether to wait or to pay while the payment has not arrived', async () => {
+    // Fails if the customer reads that the order is not paid, and not what to do about it.
+    openOrder({ status: 'pending_payment', payment_status: 'pending' })
+
+    expect(
+      await screen.findByText('Si ya pagaste, espera unos minutos: te avisamos por correo. Si no, puedes pagarlo ahora.'),
+    ).toBeInTheDocument()
+  })
+
   it('does not call rejected the payment of an order in production', async () => {
     // Fails if someone who paid by transfer, after a declined card, reads that nothing was paid.
     openOrder({ status: 'in_production', payment_status: 'declined' })

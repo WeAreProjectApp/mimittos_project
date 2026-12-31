@@ -146,6 +146,7 @@ function PaymentContent() {
         if (cancelled) return
         setInfo(data)
         if (data.status === 'approved') router.replace(`/tracking?order=${orderNumber}`)
+        if (data.order_status === 'cancelled') return // Closed: there is nothing to ask Wompi for.
         if (data.customer_name) setCardHolder(data.customer_name)
         if (data.customer_phone) setNequiPhone(data.customer_phone)
         try {

@@ -132,14 +132,18 @@ def test_the_daily_look_finds_an_approval_that_was_not_the_last(payment, wompi):
 
 
 @override_settings(ADMIN_EMAIL='shop@example.com')
+@pytest.mark.parametrize(('last', 'hours'), [
+    pytest.param('PENDING', 2, id='while-the-last-one-is-open'),
+    pytest.param('DECLINED', 25, id='when-the-last-one-would-close-the-order'),
+])
 def test_the_daily_look_finds_it_too_when_the_tries_shared_a_reference(
-    payment, wompi, mailoutbox, django_capture_on_commit_callbacks,
+    payment, wompi, mailoutbox, django_capture_on_commit_callbacks, last, hours,
 ):
     """Catches: the same loss in the orders from before, which kept only the id of the last try."""
-    for charge_id, status in (('first', 'APPROVED'), ('second', 'DECLINED'), ('third', 'PENDING')):
+    for charge_id, status in (('first', 'APPROVED'), ('second', 'DECLINED'), ('third', last)):
         wompi.add(charge_id, _REFERENCE, status)
     WompiTransaction.objects.filter(pk=payment.pk).update(wompi_id='third')
-    _make_older(payment, 2)
+    _make_older(payment, hours)
 
     with django_capture_on_commit_callbacks(execute=True):
         reconcile_pending_payments.call_local()

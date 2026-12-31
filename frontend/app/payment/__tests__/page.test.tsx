@@ -128,6 +128,8 @@ describe('PaymentPage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Este pedido ya no admite pagos. Vuelve al carrito para crear uno nuevo.')
     expect(screen.queryByRole('button', { name: /Tarjeta/i })).not.toBeInTheDocument()
+    // With Wompi down, asking it for nothing keeps the buyer waiting and tells the shop that nobody can pay.
+    expect(mockGetAcceptanceTokens).not.toHaveBeenCalled()
   })
 
   it('offers only NIT as document type for a legal entity in PSE', async () => {
