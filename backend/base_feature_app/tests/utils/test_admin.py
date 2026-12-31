@@ -4,18 +4,21 @@ import pytest
 from django.contrib.auth import authenticate
 from django.contrib.messages.storage.fallback import FallbackStorage
 from django.core.exceptions import PermissionDenied
+from django.forms import model_to_dict
 from django.test import RequestFactory, override_settings
 from django_attachments.models import Library
 
 from base_feature_app.admin import (
     BaseFeatureUserAdmin,
     BlogAdmin,
+    OrderAdmin,
     PasswordCodeAdmin,
     ProductAdmin,
     SaleAdmin,
     admin_site,
 )
-from base_feature_app.models import Blog, PasswordCode, Product, Sale, SoldProduct, User
+from base_feature_app.models import Blog, Order, PasswordCode, Product, Sale, SoldProduct, User
+from base_feature_app.tests.factories import AdminUserFactory, OrderFactory
 
 
 def _request_with_messages(user):
@@ -116,6 +119,24 @@ def test_admin_site_custom_sections():
     object_names = {model['object_name'] for section in app_list for model in section['models']}
 
     assert {'User', 'PasswordCode', 'Blog', 'Peluch', 'Category', 'GlobalSize', 'GlobalColor', 'Order'}.issubset(object_names)
+
+
+@pytest.mark.django_db
+def test_order_form_shows_the_status_but_does_not_save_another():
+    """Fails if a status sent with this form is saved, with no history and no word to the customer."""
+    order = OrderFactory(status=Order.Status.PAYMENT_CONFIRMED)
+    request = _request_with_messages(AdminUserFactory())
+    admin = OrderAdmin(Order, admin_site)
+    form = admin.get_form(request, order)(
+        {**model_to_dict(order), 'status': Order.Status.SHIPPED}, instance=order,
+    )
+
+    assert form.is_valid(), form.errors
+    form.save()
+
+    order.refresh_from_db()
+    assert order.status == Order.Status.PAYMENT_CONFIRMED
+    assert 'status' in admin.get_fields(request, order)
 
 
 @pytest.mark.django_db
