@@ -13,7 +13,7 @@ const SECTIONS = [
   },
   {
     title: '2. Proceso de compra y pago',
-    content: 'El proceso de compra funciona en dos etapas: (1) Al confirmar tu pedido, abonas el 50% del valor total mediante PSE, tarjeta de crédito/débito, Nequi o Efecty. (2) El 50% restante se cancela contra entrega, directamente al mensajero cuando recibes tu peluche. No iniciamos la producción hasta recibir el abono inicial.',
+    content: 'Al confirmar tu pedido eliges una de dos formas de pago. (1) Con abono: pagas en línea una parte del valor de tus peluches, y el saldo al mensajero cuando los recibes. El porcentaje del abono depende de la talla de cada peluche, y lo ves antes de pagar. (2) Pago completo: pagas en línea todo tu pedido, y no pagas nada al recibirlo. El pago en línea se hace por Wompi, con tarjeta de crédito o débito, PSE, Nequi o Bancolombia. No iniciamos la producción hasta confirmar ese pago.',
   },
   {
     title: '3. Tiempos de producción y entrega',
@@ -29,7 +29,7 @@ const SECTIONS = [
   },
   {
     title: '6. Devoluciones y cambios',
-    content: 'Dado el carácter personalizado de nuestros productos, no aceptamos devoluciones por cambio de opinión. Sin embargo, si el producto presenta defectos de fabricación o no corresponde a lo acordado, lo reemplazamos sin costo alguno. En ese caso, el abono inicial es reembolsado en su totalidad.',
+    content: 'Dado el carácter personalizado de nuestros productos, no aceptamos devoluciones por cambio de opinión. Sin embargo, si el producto presenta defectos de fabricación o no corresponde a lo acordado, lo reemplazamos sin costo alguno o, si lo prefieres, te devolvemos todo lo que pagaste.',
   },
   {
     title: '7. Privacidad y datos personales',
