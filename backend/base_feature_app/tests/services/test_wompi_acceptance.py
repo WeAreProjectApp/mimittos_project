@@ -26,6 +26,7 @@ _TOKENS = {
     'acceptance_token': 'terms-token',
     'acceptance_permalink': 'https://wompi.example/terms.pdf',
     'personal_auth_token': 'personal-token',
+    'personal_auth_permalink': 'https://wompi.example/data.pdf',
 }
 
 
@@ -71,6 +72,19 @@ def test_the_current_address_is_the_only_one_asked_when_it_answers(mock_get):
     assert WompiService.get_acceptance_tokens() == _TOKENS
 
     assert mock_get.call_args_list == [_CURRENT_REQUEST]
+
+
+@patch(_GET)
+def test_a_permission_without_its_link_still_lets_the_shop_charge(mock_get):
+    """Catches: a sale stopped because Wompi sent the two permissions without the address of their texts."""
+    mock_get.return_value = _answer({'data': {
+        'presigned_acceptance': {'acceptance_token': 'terms-token'},
+        'presigned_personal_data_auth': {'acceptance_token': 'personal-token'},
+    }})
+
+    assert WompiService.get_acceptance_tokens() == {
+        **_TOKENS, 'acceptance_permalink': '', 'personal_auth_permalink': '',
+    }
 
 
 @pytest.mark.parametrize('wrong_answer', _WRONG_ANSWERS)

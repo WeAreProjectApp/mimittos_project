@@ -250,8 +250,10 @@ class OrderAdmin(admin.ModelAdmin):
     )
     list_filter = ('status', 'created_at', 'city')
     search_fields = ('order_number', 'customer_name', 'customer_email')
+    # The status changes with the actions below or in the panel of the store: both leave its history and tell
+    # the customer, and this form would do neither.
     readonly_fields = (
-        'order_number', 'customer', 'total_amount', 'deposit_amount',
+        'order_number', 'customer', 'status', 'total_amount', 'deposit_amount',
         'balance_amount', 'created_at', 'updated_at',
     )
     inlines = [OrderItemInline, OrderStatusHistoryInline, WompiTransactionInline]

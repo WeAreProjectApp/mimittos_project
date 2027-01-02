@@ -8,7 +8,7 @@ from rest_framework.response import Response
 
 from base_feature_app.models import PageView, Peluch
 from base_feature_app.serializers.analytics import PageViewCreateSerializer
-from base_feature_app.services.analytics_service import AnalyticsService
+from base_feature_app.services.analytics_service import AnalyticsService, shop_today
 
 
 @api_view(['POST'])
@@ -37,6 +37,14 @@ def record_pageview(request):
     return Response({'recorded': True}, status=status.HTTP_201_CREATED)
 
 
+def _asked_day(text: str) -> date:
+    """Return the day that an address asks for. The last one of the calendar is refused: no day starts after it."""
+    day = date.fromisoformat(text)
+    if day == date.max:
+        raise ValueError(f'{day} has no next day')
+    return day
+
+
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def kpis(request):
@@ -47,7 +55,7 @@ def kpis(request):
     for_date = None
     if date_str:
         try:
-            for_date = date.fromisoformat(date_str)
+            for_date = _asked_day(date_str)
         except ValueError:
             return Response({'detail': 'Formato de fecha inválido. Use YYYY-MM-DD.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -61,8 +69,8 @@ def analytics_dashboard(request):
         return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
 
     try:
-        date_from = date.fromisoformat(request.query_params.get('date_from', date.today().replace(day=1).isoformat()))
-        date_to = date.fromisoformat(request.query_params.get('date_to', date.today().isoformat()))
+        date_from = _asked_day(request.query_params.get('date_from', shop_today().replace(day=1).isoformat()))
+        date_to = _asked_day(request.query_params.get('date_to', shop_today().isoformat()))
     except ValueError:
         return Response({'detail': 'Formato de fecha inválido. Use YYYY-MM-DD.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -76,8 +84,8 @@ def export_orders(request):
         return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
 
     try:
-        date_from = date.fromisoformat(request.query_params.get('date_from', date.today().replace(day=1).isoformat()))
-        date_to = date.fromisoformat(request.query_params.get('date_to', date.today().isoformat()))
+        date_from = _asked_day(request.query_params.get('date_from', shop_today().replace(day=1).isoformat()))
+        date_to = _asked_day(request.query_params.get('date_to', shop_today().isoformat()))
     except ValueError:
         return Response({'detail': 'Formato de fecha inválido.'}, status=status.HTTP_400_BAD_REQUEST)
 

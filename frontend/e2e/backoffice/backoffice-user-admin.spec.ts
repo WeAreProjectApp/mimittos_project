@@ -21,10 +21,13 @@ const mockUsers = [
     last_name: 'Demo',
     role: 'customer',
     is_staff: false,
+    is_superuser: false,
     is_active: true,
     email_verified: true,
     date_joined: '2026-01-15T10:00:00Z',
   },
+  // The main account, the only one that sees the buttons: it is who signed in.
+  { ...mockAdmin, is_superuser: true, email_verified: true, date_joined: '2026-01-01T10:00:00Z' },
 ]
 
 async function setupStaffAuth(page: Page) {
@@ -41,7 +44,7 @@ async function setupStaffAuth(page: Page) {
 }
 
 test(
-  'should send PATCH when staff toggles user role to admin',
+  'should send PATCH when the main account toggles user role to admin',
   { tag: [...BACKOFFICE_USER_TOGGLE_ROLE] },
   async ({ page }) => {
     await setupStaffAuth(page)

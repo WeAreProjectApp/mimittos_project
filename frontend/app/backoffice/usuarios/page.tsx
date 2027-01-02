@@ -3,9 +3,13 @@
 import { useEffect, useState } from 'react'
 
 import { userAdminService } from '@/lib/services/userAdminService'
+import { useAuthStore } from '@/lib/stores/authStore'
 import type { UserListItem } from '@/lib/types'
 
+const HEADERS = ['Email', 'Nombre', 'Rol', 'Estado', 'Fecha registro']
+
 export default function UsuariosAdminPage() {
+  const me = useAuthStore((s) => s.user)
   const [users, setUsers] = useState<UserListItem[]>([])
   const [loading, setLoading] = useState(true)
   const [updating, setUpdating] = useState<number | null>(null)
@@ -15,6 +19,10 @@ export default function UsuariosAdminPage() {
       .then(setUsers)
       .finally(() => setLoading(false))
   }, [])
+
+  // The server refuses the others. The own row has no buttons: without its access, nobody could give it back.
+  const givesAccess = users.some((u) => u.id === me?.id && u.is_superuser)
+  const headers = givesAccess ? [...HEADERS, 'Acciones'] : HEADERS
 
   async function toggleRole(user: UserListItem) {
     const newRole = user.role === 'admin' ? 'customer' : 'admin'
@@ -56,7 +64,7 @@ export default function UsuariosAdminPage() {
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <thead>
               <tr style={{ background: 'var(--cream-warm)', borderBottom: '1px dashed rgba(212,132,138,.2)' }}>
-                {['Email', 'Nombre', 'Rol', 'Estado', 'Fecha registro', 'Acciones'].map((h) => (
+                {headers.map((h) => (
                   <th key={h} style={thStyle}>{h}</th>
                 ))}
               </tr>
@@ -79,20 +87,24 @@ export default function UsuariosAdminPage() {
                   <td style={{ ...tdStyle, color: 'var(--gray-warm)', whiteSpace: 'nowrap' }}>
                     {u.date_joined ? new Date(u.date_joined).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
                   </td>
-                  <td style={tdStyle}>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button onClick={() => toggleRole(u)} disabled={updating === u.id} style={btnEdit}>
-                        {u.role === 'admin' ? 'Hacer cliente' : 'Hacer admin'}
-                      </button>
-                      <button onClick={() => toggleActive(u)} disabled={updating === u.id} style={u.is_active ? btnWarn : btnSuccess}>
-                        {u.is_active ? 'Desactivar' : 'Activar'}
-                      </button>
-                    </div>
-                  </td>
+                  {givesAccess && (
+                    <td style={tdStyle}>
+                      {u.id !== me?.id && (
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          <button onClick={() => toggleRole(u)} disabled={updating === u.id} style={btnEdit}>
+                            {u.role === 'admin' ? 'Hacer cliente' : 'Hacer admin'}
+                          </button>
+                          <button onClick={() => toggleActive(u)} disabled={updating === u.id} style={u.is_active ? btnWarn : btnSuccess}>
+                            {u.is_active ? 'Desactivar' : 'Activar'}
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
               {!users.length && (
-                <tr><td colSpan={6} style={{ padding: '40px 14px', textAlign: 'center', color: 'var(--gray-warm)' }}>Sin usuarios</td></tr>
+                <tr><td colSpan={headers.length} style={{ padding: '40px 14px', textAlign: 'center', color: 'var(--gray-warm)' }}>Sin usuarios</td></tr>
               )}
             </tbody>
           </table>

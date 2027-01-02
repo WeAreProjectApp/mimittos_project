@@ -68,7 +68,6 @@ test('verifying a registration code sends the customer to their orders',
     await page.getByPlaceholder('Sofía').fill('María');
     await page.getByPlaceholder('Martínez').fill('Rodríguez');
     await page.getByPlaceholder('sofia@ejemplo.com').fill('nueva@ejemplo.com');
-    await page.getByPlaceholder('+57 300 000 0000').fill('+57 312 000 0001');
     await page.getByPlaceholder('Mínimo 8 caracteres').fill('Segura@123');
     await page.getByPlaceholder('Repite la contraseña').fill('Segura@123');
 
@@ -172,7 +171,6 @@ test(
     await page.getByPlaceholder('Sofía').fill('María')
     await page.getByPlaceholder('Martínez').fill('Rodríguez')
     await page.getByPlaceholder('sofia@ejemplo.com').fill('nueva@ejemplo.com')
-    await page.getByPlaceholder('+57 300 000 0000').fill('+57 312 000 0001')
     await page.getByPlaceholder('Mínimo 8 caracteres').fill('Segura@123')
     await page.getByPlaceholder('Repite la contraseña').fill('Segura@123')
     await page.getByTestId('signup-terms-toggle').click()
@@ -217,7 +215,6 @@ test(
     await page.getByPlaceholder('Sofía').fill('María')
     await page.getByPlaceholder('Martínez').fill('Rodríguez')
     await page.getByPlaceholder('sofia@ejemplo.com').fill('nueva@ejemplo.com')
-    await page.getByPlaceholder('+57 300 000 0000').fill('+57 312 000 0001')
     await page.getByPlaceholder('Mínimo 8 caracteres').fill('Segura@123')
     await page.getByPlaceholder('Repite la contraseña').fill('Segura@123')
     await page.getByTestId('signup-terms-toggle').click()

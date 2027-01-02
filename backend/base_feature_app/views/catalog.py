@@ -3,7 +3,7 @@ import logging
 
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from django.db import transaction
-from django.db.models import Min, OuterRef, Prefetch, Q, Subquery
+from django.db.models import Min, OuterRef, Prefetch, ProtectedError, Q, Subquery
 from PIL import Image
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -342,7 +342,13 @@ def peluch_detail(request, slug: str):
         return Response({'detail': 'Admin access required.'}, status=status.HTTP_403_FORBIDDEN)
 
     if request.method == 'DELETE':
-        peluch.delete()
+        try:
+            peluch.delete()
+        except ProtectedError:  # its orders keep it, and nothing was deleted: Django looks for them before it deletes
+            return Response({'detail': (
+                'Este peluche ya tiene pedidos y no se puede borrar. '
+                'Para dejar de venderlo, ábrelo y desmarca «Activo (visible en tienda)».'
+            )}, status=status.HTTP_409_CONFLICT)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     is_featured_new = request.data.get('is_featured') in (True, 'true', 'True', '1')

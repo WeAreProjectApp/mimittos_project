@@ -11,9 +11,11 @@ from base_feature_app.models import (
     Category,
     GlobalColor,
     GlobalSize,
+    OrderItem,
     Peluch,
     PeluchColorImage,
 )
+from base_feature_app.tests.factories import OrderItemFactory
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -234,6 +236,22 @@ def test_peluch_detail_delete_removes_peluch_as_admin(admin_client, peluch):
 
 
 @pytest.mark.django_db
+def test_peluch_with_orders_is_kept_and_the_answer_says_why(admin_client, peluch):
+    """Keep a product that was sold, and tell the store how to stop selling it."""
+    item = OrderItemFactory(peluch=peluch)
+
+    response = admin_client.delete(f'/api/peluches/{peluch.slug}/')
+
+    assert response.status_code == 409
+    assert response.data == {'detail': (
+        'Este peluche ya tiene pedidos y no se puede borrar. '
+        'Para dejar de venderlo, ábrelo y desmarca «Activo (visible en tienda)».'
+    )}
+    assert Peluch.objects.filter(pk=peluch.pk, is_active=True).exists()
+    assert OrderItem.objects.get(pk=item.pk).peluch_id == peluch.pk
+
+
+@pytest.mark.django_db
 def test_peluches_post_returns_403_for_anonymous(api_client):
     """Peluches post returns 403 for anonymous."""
     response = api_client.post('/api/peluches/', {'title': 'Nuevo'})
@@ -421,6 +439,20 @@ def test_photo_draft_can_be_discarded(admin_client, category, color, isolated_ca
     assert response.status_code == 204
     assert not Peluch.objects.filter(pk=draft_id).exists()
     assert not PeluchColorImage.objects.filter(pk=photo_id).exists()
+
+
+@pytest.mark.django_db
+def test_peluch_with_orders_keeps_its_photos(admin_client, category, color, isolated_catalog_media):
+    """Keep the photos of a sold product, on disk too, when it cannot be deleted."""
+    sold = _create_photo_draft(admin_client, category, color)
+    photo_id = _upload_draft_photo(admin_client, sold, color, 'sold.png')
+    OrderItemFactory(peluch=sold, color=color)
+
+    response = admin_client.delete(f'/api/peluches/{sold.slug}/')
+
+    assert response.status_code == 409
+    photo = PeluchColorImage.objects.get(pk=photo_id).attachment.file
+    assert photo.storage.exists(photo.name)
 
 
 @pytest.mark.django_db

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from '@jest/globals'
+import { describe, it, expect, beforeEach, afterEach } from '@jest/globals'
 import { render, screen } from '@testing-library/react'
 
 import Footer from '../Footer'
@@ -35,9 +35,17 @@ describe('layout components', () => {
     jest.clearAllMocks()
   })
 
-  it('renders footer brand', () => {
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+
+  it('shows the year of the visit in the footer', () => {
+    // Fails if the year is written by hand: from January on, the store would show the one before.
+    jest.useFakeTimers({ now: new Date('2031-06-15T12:00:00Z') })
+
     render(<Footer />)
-    expect(screen.getByText(/2026 MIMITTOS/i)).toBeInTheDocument()
+
+    expect(screen.getByText(/^© 2031 MIMITTOS/)).toBeInTheDocument()
   })
 
   it('renders header nav link to catalog', () => {

@@ -300,6 +300,8 @@ export type UserListItem = {
   last_name: string
   role: string
   is_staff: boolean
+  /** The main account, the only one that gives access to the others. */
+  is_superuser: boolean
   is_active: boolean
   email_verified: boolean
   date_joined: string
