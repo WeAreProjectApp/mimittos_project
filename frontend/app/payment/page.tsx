@@ -146,6 +146,7 @@ function PaymentContent() {
         if (cancelled) return
         setInfo(data)
         if (data.status === 'approved') router.replace(`/tracking?order=${orderNumber}`)
+        if (data.order_status === 'cancelled') return // Closed: there is nothing to ask Wompi for.
         if (data.customer_name) setCardHolder(data.customer_name)
         if (data.customer_phone) setNequiPhone(data.customer_phone)
         try {
@@ -247,9 +248,6 @@ function PaymentContent() {
 
       const confirmedParam = result.status === 'APPROVED' ? '&confirmed=1' : ''
       const guestParam = isGuest ? '&guest=1' : ''
-      const emailParam = isGuest && info?.customer_email
-        ? `&email=${encodeURIComponent(info.customer_email)}`
-        : ''
 
       if (result.status === 'APPROVED' || result.status === 'PENDING') {
         // The button stays off until the next page opens: another tap would start another payment.
@@ -257,7 +255,7 @@ function PaymentContent() {
         if (result.redirect_url) {
           window.location.href = result.redirect_url
         } else {
-          router.push(`/order-confirmed?order=${orderNumber}${confirmedParam}${guestParam}${emailParam}`)
+          router.push(`/order-confirmed?order=${orderNumber}${confirmedParam}${guestParam}`)
         }
       } else {
         const reason = result.status_message
@@ -288,6 +286,9 @@ function PaymentContent() {
   }
   if (!info) {
     return <main style={{ maxWidth: 580, margin: '0 auto', padding: '40px 20px' }}><p role="alert">{error || 'Selecciona un pedido para continuar al pago.'}</p>{orderNumber && <button type="button" onClick={() => setAccessAttempt((attempt) => attempt + 1)}>Volver a intentar</button>}<Link href="/cart">Volver al carrito</Link></main>
+  }
+  if (info.order_status === 'cancelled') {
+    return <main style={{ maxWidth: 580, margin: '0 auto', padding: '40px 20px' }}><p role="alert">Este pedido ya no admite pagos. Vuelve al carrito para crear uno nuevo.</p><Link href="/cart">Volver al carrito</Link></main>
   }
 
   return (

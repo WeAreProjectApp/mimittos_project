@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from '@jest/globals'
 import { renderHook, act } from '@testing-library/react'
-import { useCartStore, lineTotal, calcDeposit } from '../cartStore'
+import { useCartStore, lineTotal, calcBalanceAtDelivery, calcDeposit } from '../cartStore'
 import { mockCartItems } from '../../__tests__/fixtures'
 
 const item1 = mockCartItems[0] // peluch_id:1 size_id:2 color_id:1, unit_price:128000, qty:2
@@ -179,5 +179,12 @@ describe('calcDeposit', () => {
       { ...item2, deposit_percentage: 50 }, //  92000 * 0.5 = 46000
     ]
     expect(calcDeposit(items)).toBe(122800)
+  })
+
+  it('shows the deposit and the balance that the server charges when the half ends in 50', () => {
+    // Half of 8500 is 4250. Fails if the buyer reads $4.300 in the cart and $4.200 in the payment page.
+    const items = [{ ...item1, unit_price: 8500, personalization_cost: 0, quantity: 1, deposit_percentage: 50, free_shipping: true }]
+    expect(calcDeposit(items)).toBe(4200)
+    expect(calcBalanceAtDelivery(items, 'deposit')).toBe(4300)
   })
 })

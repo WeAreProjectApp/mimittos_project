@@ -682,6 +682,130 @@ def test_redelivered_settled_approval_raises_no_review_alert(
 
 
 # ---------------------------------------------------------------------------
+# A voided payment
+# ---------------------------------------------------------------------------
+
+_SECOND_REFERENCE = 'MMT-20260420-W001-EFGH5678'
+
+
+def _prepare_paid_order(tx, *, with_attempt=True):
+    """Persist an order already paid by one charge."""
+    WompiTransaction.objects.filter(pk=tx.pk).update(
+        status=WompiTransaction.Status.APPROVED, wompi_id='paid-id', raw_response={'id': 'paid-id'},
+    )
+    Order.objects.filter(pk=tx.order_id).update(status=Order.Status.PAYMENT_CONFIRMED)
+    if with_attempt:
+        PaymentAttempt.objects.create(
+            payment=tx, reference=tx.reference, wompi_id='paid-id', status=WompiTransaction.Status.APPROVED,
+        )
+
+
+def _event(tx, status, *, tx_id='paid-id', reference=''):
+    return _make_event_data('test', tx_id=tx_id, status=status, reference=reference or tx.reference)
+
+
+@pytest.mark.django_db
+def test_voided_payment_leaves_the_order_and_the_payment_as_they_are(wompi_tx):
+    """Fail if a voided charge changes the order or the payment: a person does that."""
+    _prepare_paid_order(wompi_tx)
+
+    WompiService.process_event(_event(wompi_tx, 'VOIDED'))
+
+    wompi_tx.refresh_from_db()
+    assert (wompi_tx.status, wompi_tx.wompi_id, wompi_tx.raw_response) == (
+        WompiTransaction.Status.APPROVED, 'paid-id', {'id': 'paid-id'},
+    )
+    assert wompi_tx.order.status == Order.Status.PAYMENT_CONFIRMED
+    assert wompi_tx.attempts.get().status == WompiTransaction.Status.VOIDED
+
+
+@pytest.mark.django_db
+@override_settings(ADMIN_EMAIL='admin@example.com')
+@pytest.mark.parametrize('with_attempt', [True, False], ids=['with_attempt', 'paid_before_attempts'])
+def test_voided_payment_tells_staff_once(wompi_tx, mailoutbox, django_capture_on_commit_callbacks, with_attempt):
+    """Fail if staff is not told, or is told again when Wompi repeats the event."""
+    _prepare_paid_order(wompi_tx, with_attempt=with_attempt)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        WompiService.process_event(_event(wompi_tx, 'VOIDED'))
+        WompiService.process_event(_event(wompi_tx, 'VOIDED'))
+        assert mailoutbox == []
+
+    assert [(message.to, message.subject) for message in mailoutbox] == [
+        (['admin@example.com'], f'Revisar pago Wompi — {wompi_tx.order.order_number}'),
+    ]
+    assert 'Wompi anuló el pago' in mailoutbox[0].body
+
+
+@pytest.mark.django_db
+@override_settings(ADMIN_EMAIL='admin@example.com')
+def test_void_of_the_attempt_that_paid_tells_staff_when_it_is_not_the_last(
+    wompi_tx, mailoutbox, django_capture_on_commit_callbacks,
+):
+    """Fail if the void goes unnoticed because a later attempt exists."""
+    _prepare_paid_order(wompi_tx)
+    PaymentAttempt.objects.create(
+        payment=wompi_tx, reference=_SECOND_REFERENCE, status=WompiTransaction.Status.DECLINED,
+    )
+
+    with django_capture_on_commit_callbacks(execute=True):
+        WompiService.process_event(_event(wompi_tx, 'VOIDED'))
+
+    assert len(mailoutbox) == 1
+
+
+@pytest.mark.django_db
+@override_settings(ADMIN_EMAIL='admin@example.com')
+def test_approval_that_arrives_after_the_void_is_not_a_new_charge(
+    wompi_tx, mailoutbox, caplog, django_capture_on_commit_callbacks,
+):
+    """Fail if an older approval of the voided charge revives it, or makes the void news again."""
+    _prepare_paid_order(wompi_tx)
+    WompiService.process_event(_event(wompi_tx, 'VOIDED'))
+    caplog.clear()
+    caplog.set_level(logging.ERROR, logger=_SERVICE_LOGGER)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        WompiService.process_event(_event(wompi_tx, 'APPROVED'))
+        WompiService.process_event(_event(wompi_tx, 'VOIDED'))
+
+    assert caplog.record_tuples == []
+    assert mailoutbox == []
+    assert wompi_tx.attempts.get().status == WompiTransaction.Status.VOIDED
+
+
+@pytest.mark.django_db
+@override_settings(ADMIN_EMAIL='admin@example.com')
+def test_void_of_a_returned_second_charge_raises_no_alert(wompi_tx, mailoutbox, django_capture_on_commit_callbacks):
+    """Fail if returning a second charge is reported, or its older approval flags it again."""
+    _prepare_paid_order(wompi_tx)
+    PaymentAttempt.objects.create(
+        payment=wompi_tx, reference=_SECOND_REFERENCE, wompi_id='second-id', status=WompiTransaction.Status.APPROVED,
+    )
+
+    with django_capture_on_commit_callbacks(execute=True):
+        for status in ('VOIDED', 'APPROVED'):
+            WompiService.process_event(_event(wompi_tx, status, tx_id='second-id', reference=_SECOND_REFERENCE))
+
+    wompi_tx.refresh_from_db()
+    assert (wompi_tx.status, wompi_tx.wompi_id) == (WompiTransaction.Status.APPROVED, 'paid-id')
+    assert mailoutbox == []
+
+
+@pytest.mark.django_db
+def test_approval_that_arrives_after_the_void_does_not_pay_the_order(wompi_tx):
+    """Fail if a charge already voided pays an order that was still waiting for payment."""
+    PaymentAttempt.objects.create(payment=wompi_tx, reference=wompi_tx.reference, wompi_id='paid-id')
+
+    WompiService.process_event(_event(wompi_tx, 'VOIDED'))
+    WompiService.process_event(_event(wompi_tx, 'APPROVED'))
+
+    wompi_tx.refresh_from_db()
+    assert wompi_tx.status == WompiTransaction.Status.VOIDED
+    assert wompi_tx.order.status == Order.Status.PENDING_PAYMENT
+
+
+# ---------------------------------------------------------------------------
 # create_checkout
 # ---------------------------------------------------------------------------
 
