@@ -199,6 +199,17 @@ def test_a_charge_given_up_for_lost_counts_again_if_it_turns_up(payment, wompi):
     assert outcome(payment)[0] == ('charge-1', 'approved', Order.Status.PAYMENT_CONFIRMED)
 
 
+def test_a_lost_charge_says_how_long_the_answer_can_take(payment, wompi):
+    """Catches: a waiting time that is not the one of the payment page."""
+    payment.attempts.create(reference=_REFERENCE, status='error')
+    wompi.is_silent = True
+
+    assert _refusal(payment) == (
+        'Todavía no sabemos si tu pago anterior entró. Puede tardar hasta media hora en saberse: '
+        'intenta de nuevo después. Si no quieres esperar, escríbenos por WhatsApp.'
+    )
+
+
 def test_no_charge_starts_while_wompi_does_not_answer_about_a_lost_one(payment, wompi):
     """Catches: a second charge started without knowing whether the lost one exists."""
     payment.attempts.create(reference=_REFERENCE, status='error')

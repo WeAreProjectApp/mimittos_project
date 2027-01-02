@@ -47,7 +47,7 @@ PAYMENT_IN_PROGRESS = (
     'Si no lo vas a hacer, espera unos minutos e intenta de nuevo. Si sigue igual, escríbenos por WhatsApp.'
 )
 RESULT_UNKNOWN = (
-    'Todavía no sabemos si tu pago anterior entró. Puede tardar media hora en saberse: intenta de nuevo después. '
+    'Todavía no sabemos si tu pago anterior entró. Puede tardar hasta media hora en saberse: intenta de nuevo después. '
     'Si no quieres esperar, escríbenos por WhatsApp.'
 )
 
