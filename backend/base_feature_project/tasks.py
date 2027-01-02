@@ -246,12 +246,13 @@ def _was_put_back(order, status: str) -> bool:
 
 
 def _send_or_hold(
-    task, order_id: int, *, status: str, previous_email_at: datetime | None, notify, label: str,
+    task, order_id: int, *, status: str, previous_email_at: datetime | None, notify, label: str, email_wait=None,
 ) -> None:
     """Send a status email, or queue it again for when the order can receive it.
 
     An order gets at most one automated email a day. The one that comes too soon waits
-    for its turn, and keeps when the email before it went out. A held email is dropped in
+    for its turn, and keeps when the email before it went out: `email_wait` says for how
+    long, for an email with a rule of its own. A held email is dropped in
     two cases: the order has moved on, so what it says is no longer true, or another email
     went out while it waited. That one said the same, or the newer status has its own task.
     The email of a status that was only put back is not even held.
@@ -276,7 +277,7 @@ def _send_or_hold(
     elif _was_put_back(order, status):
         order_logger.info('Order %s is back where it was: its %s email was dropped.', order_id, label)
         return
-    wait = automated_email_wait(order)
+    wait = (email_wait or automated_email_wait)(order)
     if wait:
         task.schedule((order_id,), {'previous_email_at': order.last_automated_email_at}, delay=wait.total_seconds())
         order_logger.info('Order %s: its %s email was held for %s.', order_id, label, wait)
@@ -309,11 +310,11 @@ def send_production_started_email(order_id: int, previous_email_at: datetime | N
 @db_task()
 def send_order_shipped_email(order_id: int, previous_email_at: datetime | None = None):
     from base_feature_app.models import Order
-    from base_feature_app.services.notification_service import NotificationService
+    from base_feature_app.services.notification_service import NotificationService, shipping_email_wait
     _send_or_hold(
         send_order_shipped_email, order_id, status=Order.Status.SHIPPED,
         previous_email_at=previous_email_at, notify=NotificationService.notify_order_shipped,
-        label='shipped',
+        label='shipped', email_wait=shipping_email_wait,
     )
 
 
@@ -472,15 +473,18 @@ def reconcile_pending_payments():
 
     The /api/payment/check endpoint already syncs DECLINED/APPROVED in real
     time when the user lands on /order-confirmed. This task is a safety net
-    for cases where the user never returned to the confirmation page.
+    for cases where the user never returned to the confirmation page, and the
+    one that closes the orders that nobody paid.
 
     Rules:
     - Only evaluates transactions with created_at > 1h ago (no fresh ones).
     - Asks about every attempt that Wompi can still approve, not only the last.
     - If Wompi reports any of them APPROVED → confirm payment.
-    - If Wompi reports the last one DECLINED/VOIDED/ERROR → cancel the order.
-    - If the last try is >24h old and Wompi gave no terminal status → cancel
-      as ABANDONED. If Wompi does not answer, the next run asks again.
+    - Until the last try is >24h old, nothing is cancelled: a buyer whose charge
+      was declined can pay the same order again.
+    - After that, if Wompi reports it DECLINED/VOIDED/ERROR → cancel the order.
+    - And if Wompi gave no terminal status → cancel as ABANDONED. If Wompi does
+      not answer, the next run asks again.
     - An attempt can stay open after its order was paid by another one, or
       cancelled. It is asked about for a week: if it goes through, the shop
       gets an email.
@@ -496,13 +500,17 @@ def reconcile_pending_payments():
         created_at__lt=cutoff_recent,
     )
 
+    def had_its_day(tx):
+        last_attempt = tx.attempts.first()
+        return (last_attempt.created_at if last_attempt else tx.created_at) < cutoff_stale
+
     cancelled_decline = 0
     confirmed = 0
     cancelled_stale = 0
     unanswered = 0
 
     for tx in txs:
-        answered = WompiService.refresh_attempts(tx, cancel_failed=True)
+        answered = WompiService.refresh_attempts(tx, cancel_failed=had_its_day(tx))
         tx = WompiTransaction.objects.select_related('order').get(pk=tx.pk)
 
         if tx.order.status == Order.Status.PAYMENT_CONFIRMED:
@@ -511,18 +519,15 @@ def reconcile_pending_payments():
             cancelled_decline += 1
         elif not answered:
             unanswered += 1
-        else:
-            last_attempt = tx.attempts.first()
-            last_try = last_attempt.created_at if last_attempt else tx.created_at
-            if last_try < cutoff_stale:
-                cancelled = WompiService.cancel_abandoned_order(
-                    tx.reference, without_provider_id=not tx.wompi_id, expected_provider_id=tx.wompi_id or None,
-                    notes=(
-                        'Pago abandonado: PENDING en Wompi tras 24h.' if tx.wompi_id
-                        else 'Pago abandonado: sin transacción Wompi tras 24h.'
-                    ),
-                )
-                cancelled_stale += int(cancelled)
+        elif had_its_day(tx):  # Looked at again: the buyer may have tried once more meanwhile.
+            cancelled = WompiService.cancel_abandoned_order(
+                tx.reference, without_provider_id=not tx.wompi_id, expected_provider_id=tx.wompi_id or None,
+                notes=(
+                    'Pago abandonado: PENDING en Wompi tras 24h.' if tx.wompi_id
+                    else 'Pago abandonado: sin transacción Wompi tras 24h.'
+                ),
+            )
+            cancelled_stale += int(cancelled)
 
     left_open = PaymentAttempt.objects.filter(
         status__in=OPEN_ENDED, created_at__gte=timezone.now() - timedelta(days=7),

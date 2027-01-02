@@ -13,11 +13,11 @@ const SECTIONS = [
   },
   {
     title: '2. Proceso de compra y pago',
-    content: 'El proceso de compra funciona en dos etapas: (1) Al confirmar tu pedido, abonas el 50% del valor total mediante PSE, tarjeta de crédito/débito, Nequi o Efecty. (2) El 50% restante se cancela contra entrega, directamente al mensajero cuando recibes tu peluche. No iniciamos la producción hasta recibir el abono inicial.',
+    content: 'Al confirmar tu pedido eliges una de dos formas de pago. (1) Con abono: pagas en línea una parte del valor de tus peluches, y el saldo al mensajero cuando los recibes. El porcentaje del abono depende de la talla de cada peluche, y lo ves antes de pagar. (2) Pago completo: pagas en línea todo tu pedido, y no pagas nada al recibirlo. El pago en línea se hace por Wompi, con tarjeta de crédito o débito, PSE, Nequi o Bancolombia. No iniciamos la producción hasta confirmar ese pago.',
   },
   {
     title: '3. Tiempos de producción y entrega',
-    content: 'El tiempo de producción estándar es de 4 a 6 días hábiles desde la confirmación del pago del abono. El tiempo de entrega depende de tu ciudad y oscila entre 2 y 5 días hábiles adicionales. Recibirás notificaciones por correo y WhatsApp en cada etapa del proceso.',
+    content: 'El tiempo de producción estándar es de 4 a 6 días hábiles desde la confirmación de tu pago. El tiempo de entrega depende de tu ciudad y oscila entre 2 y 5 días hábiles adicionales. Te avisamos por correo cuando confirmamos tu pago y cuando despachamos tu pedido, y te mandamos su número de guía en cuanto está disponible. Además, en la página de seguimiento puedes ver en qué etapa va.',
   },
   {
     title: '4. Política de personalización',
@@ -29,7 +29,7 @@ const SECTIONS = [
   },
   {
     title: '6. Devoluciones y cambios',
-    content: 'Dado el carácter personalizado de nuestros productos, no aceptamos devoluciones por cambio de opinión. Sin embargo, si el producto presenta defectos de fabricación o no corresponde a lo acordado, lo reemplazamos sin costo alguno. En ese caso, el abono inicial es reembolsado en su totalidad.',
+    content: 'Dado el carácter personalizado de nuestros productos, no aceptamos devoluciones por cambio de opinión. Sin embargo, si el producto presenta defectos de fabricación o no corresponde a lo acordado, lo reemplazamos sin costo alguno o, si lo prefieres, te devolvemos todo lo que pagaste.',
   },
   {
     title: '7. Privacidad y datos personales',
@@ -37,7 +37,7 @@ const SECTIONS = [
   },
   {
     title: '8. Envíos',
-    content: 'Actualmente hacemos envíos a todo el territorio colombiano. El costo de envío varía según la ciudad destino y se calcula al momento del checkout. Los pedidos superiores a $300.000 tienen envío gratis a ciudades principales. No realizamos envíos internacionales por el momento.',
+    content: 'Actualmente hacemos envíos a todo el territorio colombiano, sin costo. Si algún peluche llega a tener un costo de envío, lo verás en el carrito antes de pagar: se paga junto con el saldo al recibirlo, o en ese mismo momento si pagas todo tu pedido. No realizamos envíos internacionales por el momento.',
   },
   {
     title: '9. Contacto y soporte',

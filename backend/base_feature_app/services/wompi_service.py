@@ -20,10 +20,13 @@ ACCEPTANCE_TIMEOUT_SECONDS = 3
 ACCEPTANCE_PAUSE_SECONDS = 30
 # What Wompi answered on 2026-12-23 to an empty public key (400 and 401) and to a wrong one (422).
 PUBLIC_KEY_REFUSED_STATUSES = (400, 401, 422)
-# How long an attempt whose answer got lost holds the order. The search of Wompi does not show a charge that is still open,
-# and Wompi closed by itself, in 15 minutes or less, every charge that nobody finished (measured on 2026-12-23).
-# After this, a charge that it does not show was never made.
+# How long an attempt whose answer got lost holds the order. Measured on 2026-12-23: Wompi closed by itself, in 15 minutes
+# or less, every charge that nobody finished. Not measured: whether its search shows a charge that is still open, so this
+# counts on it not showing one. After this, a charge that it does not show was never made.
 LOST_ATTEMPT_AFTER = timedelta(minutes=30)
+# The questions about one order stop once the ones that got no answer add up to this: Wompi is down, each one more waits
+# as long again, and the server cuts a request at 30 seconds.
+UNANSWERED_WAIT_SECONDS = 10
 # How Wompi says that it did not make a charge. Any other error leaves the doubt: too many requests, or a cut on its side.
 REFUSED_STATUSES = (400, 401, 403, 404, 422)
 # The server cuts any request at 30 seconds. The address of the bank is waited for until this, counted from the start of the
@@ -47,7 +50,7 @@ PAYMENT_IN_PROGRESS = (
     'Si no lo vas a hacer, espera unos minutos e intenta de nuevo. Si sigue igual, escríbenos por WhatsApp.'
 )
 RESULT_UNKNOWN = (
-    'Todavía no sabemos si tu pago anterior entró. Puede tardar media hora en saberse: intenta de nuevo después. '
+    'Todavía no sabemos si tu pago anterior entró. Puede tardar hasta media hora en saberse: intenta de nuevo después. '
     'Si no quieres esperar, escríbenos por WhatsApp.'
 )
 
@@ -96,7 +99,20 @@ class WompiService:
         new_status = raw_status if raw_status in WompiTransaction.Status.values else WompiTransaction.Status.PENDING
         provider_id = data.get('id') or tx.wompi_id
         previous_status = tx.status
-        is_earlier, was_approved = WompiService._record_attempt(tx, reference, data)
+        is_earlier, was_approved, was_voided = WompiService._record_attempt(tx, reference, data)
+
+        # A voided charge stays voided: an approval of it that arrives later is from before.
+        if was_voided and new_status == WompiTransaction.Status.APPROVED:
+            return tx
+        # The charge that paid the order was voided. Neither the order nor the payment changes here: a
+        # person does it. Wompi repeats its events, so the shop is told only the first time.
+        if (
+            new_status == WompiTransaction.Status.VOIDED and tx.status == WompiTransaction.Status.APPROVED
+            and data.get('id') == tx.wompi_id
+        ):
+            if not was_voided:
+                WompiService._flag_voided_payment(order, tx, reference, provider_id)
+            return tx
 
         # Pending/failure updates from an earlier attempt must not replace the
         # current one. An approval pays the order, whichever attempt it is for.
@@ -138,27 +154,52 @@ class WompiService:
         return tx
 
     @staticmethod
-    def _record_attempt(tx: WompiTransaction, reference: str, data: dict) -> tuple[bool, bool]:
-        """Save in its own row what Wompi says of a charge. Tell if a later one took its place, and if it was already approved.
+    def _record_attempt(tx: WompiTransaction, reference: str, data: dict) -> tuple[bool, bool, bool]:
+        """Save in its own row what Wompi says of a charge.
 
+        Tell if a later one took its place, if it was already approved, and if this charge was already voided.
         The order is locked, so no attempt can start meanwhile.
         """
         attempts = list(tx.attempts.select_for_update().order_by('pk'))
         attempt = next((item for item in attempts if item.reference == reference), None)
+        final_status = (data.get('status') or '').lower()
+        voided = final_status == WompiTransaction.Status.VOIDED
         if attempt is None:
             # From before each attempt had its own reference: only the last id was kept.
             is_earlier = bool(tx.wompi_id) and (data.get('id') or tx.wompi_id) != tx.wompi_id
-            return is_earlier, False
+            if voided and tx.status == WompiTransaction.Status.APPROVED and data.get('id') == tx.wompi_id:
+                # The row that keeps the void, so that a repeated event is not taken for news.
+                tx.attempts.create(reference=reference, wompi_id=tx.wompi_id, status=WompiTransaction.Status.VOIDED)
+            return is_earlier, False, False
         was_approved = attempt.status == WompiTransaction.Status.APPROVED
-        final_status = (data.get('status') or '').lower()
-        if final_status in ENDED and not was_approved:
+        same_charge = data.get('id') in (attempt.wompi_id, tx.wompi_id)
+        was_voided = attempt.status == WompiTransaction.Status.VOIDED
+        if was_voided:
+            pass  # The last word on a charge: nothing changes it.
+        elif final_status in ENDED and not was_approved:
             attempt.status = final_status
+        elif voided and same_charge:
+            attempt.status = WompiTransaction.Status.VOIDED
         elif data.get('id') and not attempt.wompi_id:
             # Wompi has it, so it can still go through, even if it had been given up for lost.
             attempt.status = WompiTransaction.Status.PENDING
         attempt.wompi_id = attempt.wompi_id or data.get('id') or ''
         attempt.save(update_fields=['status', 'wompi_id', 'updated_at'])
-        return attempt.pk != attempts[-1].pk, was_approved
+        return attempt.pk != attempts[-1].pk, was_approved, was_voided and same_charge
+
+    @staticmethod
+    def _flag_voided_payment(order: Order, tx: WompiTransaction, reference: str, provider_id: str) -> None:
+        """Record that the charge that paid the order was voided, and alert staff once the decision commits."""
+        from base_feature_app.services.notification_service import NotificationService
+
+        logger.error(
+            'Wompi voided the charge that paid an order (reference=%s provider_id=%s order_status=%s)',
+            reference, provider_id, order.status,
+        )
+        transaction.on_commit(
+            lambda: NotificationService.notify_payment_review(order, reference, provider_id, 'payment_voided'),
+            robust=True,
+        )
 
     @staticmethod
     def _flag_approval_for_review(order: Order, tx: WompiTransaction, reference: str, provider_id: str, reason: str) -> None:
@@ -211,36 +252,54 @@ class WompiService:
         return attempt
 
     @staticmethod
-    def _close_attempt(attempt: PaymentAttempt, status: str = WompiTransaction.Status.ERROR) -> None:
-        """Let another charge start after this one. In ERROR, the shop keeps asking about it: it counts if it turns up."""
-        PaymentAttempt.objects.filter(pk=attempt.pk, status=WompiTransaction.Status.PENDING).update(
-            status=status, updated_at=timezone.now(),
-        )
+    def _close_attempt(attempt: PaymentAttempt, status: str = WompiTransaction.Status.ERROR, *, lost: bool = False) -> None:
+        """Let another charge start after this one. In ERROR, the shop keeps asking about it: it counts if it turns up.
+
+        `lost` is for one that the search of Wompi does not show: an event may have given it its number meanwhile, and
+        then Wompi has it and it can still go through.
+        """
+        still_open = PaymentAttempt.objects.filter(pk=attempt.pk, status=WompiTransaction.Status.PENDING)
+        if lost:
+            still_open = still_open.filter(wompi_id='')
+        still_open.update(status=status, updated_at=timezone.now())
 
     @staticmethod
     def refresh_attempts(payment: WompiTransaction, *, cancel_failed: bool = False) -> bool:
         """Ask Wompi about every charge of the order that can still change, and save what it says.
 
-        Stops and returns False at the first one that Wompi does not answer about: until it does, no other can start.
+        Returns False if there is one that Wompi did not answer about: until it does, no other can start and nothing is
+        cancelled. What it did answer is saved all the same, so an approval never waits for another charge.
         """
+        answers, answered, waited = [], True, 0.0
         for attempt in WompiService._attempts_to_ask(payment, known_end_too=cancel_failed):
+            asked = time.monotonic()
             if attempt.wompi_id:
                 data = WompiService.fetch_transaction(attempt.wompi_id)
                 charges = [data] if data else None
             else:
                 charges = WompiService.search_transactions(attempt.reference)
             if charges is None:
-                return False
+                answered = False
+                waited += time.monotonic() - asked
+                if waited >= UNANSWERED_WAIT_SECONDS:
+                    break
+                continue
+            answers.append((attempt, charges))
+
+        # Saved once every question is over: a decline cancels only if none was left without an answer, and if Wompi
+        # did not approve another charge of the order.
+        approved = any((data.get('status') or '').upper() == 'APPROVED' for _, charges in answers for data in charges)
+        for attempt, charges in answers:
             for data in charges:
                 status = (data.get('status') or '').upper()
                 if status.lower() in ENDED or not attempt.wompi_id:
                     WompiService.apply_transaction_data(
-                        attempt.reference, data, cancel_failed=cancel_failed,
+                        attempt.reference, data, cancel_failed=cancel_failed and answered and not approved,
                         notes=f'Pago Wompi {status}: {data.get("status_message") or "sin detalle"}',
                     )
             if not charges and attempt.pk and attempt.created_at < timezone.now() - LOST_ATTEMPT_AFTER:
-                WompiService._close_attempt(attempt)
-        return True
+                WompiService._close_attempt(attempt, lost=True)
+        return answered
 
     @staticmethod
     def _attempts_to_ask(payment: WompiTransaction, *, known_end_too: bool) -> list:

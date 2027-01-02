@@ -1,8 +1,7 @@
 import { test, expect } from '../test-with-coverage';
 import type { Page, Route } from '@playwright/test';
-import { REVIEW_SUBMIT } from '../helpers/flow-tags';
+import { REVIEW_DISPLAY, REVIEW_SUBMIT } from '../helpers/flow-tags';
 
-const REVIEW_DISPLAY = ['@flow:review-display', '@module:reviews', '@priority:P2'];
 const TEST_SLUG = 'test-peluch';
 const review = {
   id: 1, is_mine: false, user_name: 'Ana', rating: 5,

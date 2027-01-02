@@ -57,6 +57,7 @@ export const PURCHASE_COMPLETE_FLOW = ['@flow:purchase-complete-flow', '@module:
 export const PURCHASE_MULTIPLE_ITEMS = ['@flow:purchase-multiple-items', '@module:purchase', '@priority:P2'];
 export const PURCHASE_DISABLED_EMPTY_CART = ['@flow:purchase-disabled-empty-cart', '@module:purchase', '@priority:P2'];
 export const PURCHASE_LOADING_STATE = ['@flow:purchase-loading-state', '@module:purchase', '@priority:P3'];
+export const PURCHASE_FORM_CONTROLS_COMPACT = ['@flow:purchase-form-controls-compact', '@module:purchase', '@priority:P2'];
 
 // ── Peluch Detail (Personalization) ──
 export const PELUCH_DETAIL_SIZE_COLOR = ['@flow:peluch-detail-size-color-selection', '@module:catalog', '@priority:P2'];
@@ -96,6 +97,7 @@ export const AUTH_REGISTRATION_VERIFY = ['@flow:auth-registration-verify', '@mod
 export const AUTH_GOOGLE_LOGIN = ['@flow:auth-google-login', '@module:auth', '@priority:P2'];
 
 // ── Reviews ──
+export const REVIEW_DISPLAY = ['@flow:review-display', '@module:reviews', '@priority:P2'];
 export const REVIEW_SUBMIT = ['@flow:review-submit', '@module:reviews', '@priority:P2'];
 
 // ── Backoffice (catalog management) ──

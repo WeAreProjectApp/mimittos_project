@@ -121,6 +121,17 @@ describe('PaymentPage', () => {
     expect(await screen.findByText(/Total del pedido/)).toHaveTextContent(total)
   })
 
+  it('says that a cancelled order takes no payment before asking for a card', async () => {
+    // Fails if the buyer types a whole card, and reads only then that the order is closed.
+    mockGetInfo.mockResolvedValue({ ...mockPaymentInfo, status: 'declined', order_status: 'cancelled' })
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Este pedido ya no admite pagos. Vuelve al carrito para crear uno nuevo.')
+    expect(screen.queryByRole('button', { name: /Tarjeta/i })).not.toBeInTheDocument()
+    // With Wompi down, asking it for nothing keeps the buyer waiting and tells the shop that nobody can pay.
+    expect(mockGetAcceptanceTokens).not.toHaveBeenCalled()
+  })
+
   it('offers only NIT as document type for a legal entity in PSE', async () => {
     const user = userEvent.setup()
     render(<Suspense fallback={null}><PaymentPage /></Suspense>)
@@ -227,6 +238,23 @@ describe('PaymentPage', () => {
       await act(async () => {})
     }
 
+    it('opens the confirmation of a guest with nothing but the order', async () => {
+      // Fails if the address of the next page carries data of the buyer.
+      // quality: allow-mock-only (the router is the only place where that address can be read)
+      const user = userEvent.setup()
+      const push = jest.fn()
+      mockUseRouter.mockReturnValue({ push, replace: jest.fn() })
+      mockUseSearchParams.mockReturnValue({ get: (key: string) => ({ order: 'ORD-001', guest: '1' } as Record<string, string>)[key] ?? null })
+      mockProcessNequi.mockResolvedValue({ status: 'APPROVED', redirect_url: '', wompi_id: 'wompi-nequi-1' })
+      render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+
+      await user.click(await screen.findByRole('button', { name: /Nequi/i }))
+      await user.click(screen.getByRole('button', { name: /^Pagar/ }))
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith('/order-confirmed?order=ORD-001&confirmed=1&guest=1'))
+      await act(async () => {})
+    })
+
     it('keeps the pay button off while the next page opens', async () => {
       // Fails if another tap on a slow phone can start a second payment.
       await payWithNequi()
@@ -246,5 +274,25 @@ describe('PaymentPage', () => {
 
       expect(screen.getByRole('button', { name: /^Pagar/ })).toBeEnabled()
     })
+  })
+
+  it('shows the gateway decline reason without leaving the payment page', async () => {
+    // Fails if a declined charge navigates away or hides the reason the customer needs to retry.
+    const push = jest.fn()
+    mockUseRouter.mockReturnValue({ push, replace: jest.fn() })
+    mockProcessNequi.mockResolvedValueOnce({
+      status: 'DECLINED', redirect_url: '', wompi_id: 'wompi-nequi-declined', status_message: 'Fondos insuficientes',
+    })
+    const user = userEvent.setup()
+    render(<Suspense fallback={null}><PaymentPage /></Suspense>)
+    await waitFor(() => expect(screen.getByText('ORD-001')).toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: /Nequi/i }))
+    await user.click(screen.getByRole('button', { name: /^Pagar/ }))
+
+    expect(await screen.findByText(
+      'Pago rechazado: Fondos insuficientes. Intenta con otro método o corrige tus datos.',
+    )).toBeInTheDocument()
+    expect(push).toHaveBeenCalledTimes(0)
   })
 })

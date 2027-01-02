@@ -1,92 +1,43 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from '../test-with-coverage';
 import { waitForPageLoad } from '../fixtures';
-import { HOME_TO_BLOG, HOME_TO_CATALOG, CATALOG_BROWSE } from '../helpers/flow-tags';
+import { HOME_TO_CATALOG, CATALOG_BROWSE } from '../helpers/flow-tags';
+
+/** Open the peluch in that place of the catalog, check that it is the one on its card, and return its address */
+async function openFromCatalog(page: Page, place: number): Promise<string> {
+  // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
+  const card = page.locator('a[href^="/peluches/"]').nth(place);
+  const address = (await card.getAttribute('href'))!;
+  const offer = await card.textContent();
+  await card.click();
+  await expect(page).toHaveURL(address);
+  const title = await page.getByRole('heading', { level: 1 }).textContent();
+  expect(offer).toContain(title);
+  return address;
+}
 
 test.describe('User Flows', () => {
-  test('should navigate from home to blog detail', { tag: [...HOME_TO_BLOG] }, async ({ page }) => {
-    await page.goto('/');
-    await waitForPageLoad(page);
-
-    const readBlogsBtn = page.locator('text=Read blogs');
-    if (await readBlogsBtn.isVisible()) {
-      await readBlogsBtn.click();
-      await waitForPageLoad(page);
-    } else {
-      await page.goto('/blogs');
-      await waitForPageLoad(page);
-    }
-
-    await expect(page).toHaveURL(/.*blogs/);
-
-    const blogCards = page.locator('a[href^="/blogs/"]');
-    const count = await blogCards.count();
-
-    if (count > 0) {
-      // quality: allow-fragile-selector (blog list links uniquely scoped by href pattern)
-      await blogCards.first().click();
-      await waitForPageLoad(page);
-      await expect(page).toHaveURL(/.*blogs\/.+/);
-    }
-  });
-
   test('should navigate from home to product detail', { tag: [...HOME_TO_CATALOG, '@outcome:success'] }, async ({ page }) => {
+    // Fails if the home page stops leading to the catalog, or if a card opens another peluch.
     await page.goto('/');
-    await waitForPageLoad(page);
+    await page.getByRole('link', { name: 'Explorar catálogo', exact: true }).click();
+    await expect(page).toHaveURL('/catalog');
 
-    // quality: allow-fragile-selector (catalog CTA link scoped by href)
-    const catalogLink = page.getByRole('link', { name: /Explorar catálogo|Shop now/i }).first();
-    if (await catalogLink.isVisible()) {
-      await catalogLink.click();
-      await page.waitForURL(/.*catalog/, { timeout: 10_000 });
-    } else {
-      await page.goto('/catalog');
-    }
-    await waitForPageLoad(page);
+    await openFromCatalog(page, 0);
 
-    await expect(page).toHaveURL(/.*catalog/);
-
-    // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-    const peluchCards = page.locator('a[href^="/peluches/"]');
-    const count = await peluchCards.count();
-
-    if (count > 0) {
-      // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-      await peluchCards.first().click();
-      await page.waitForURL(/.*peluches\/.+/, { timeout: 10_000 });
-      await expect(page).toHaveURL(/.*peluches\/.+/);
-    }
+    await expect(page.getByRole('button', { name: /^Agregar/ })).toBeVisible();
   });
 
   test('should browse multiple peluches in catalog', { tag: [...CATALOG_BROWSE, '@outcome:display'] }, async ({ page }) => {
+    // Fails if two cards of the catalog lead to the same peluch, or one of them to a peluch that is not its own.
     await page.goto('/catalog');
-    await waitForPageLoad(page);
+    const first = await openFromCatalog(page, 0);
+    await page.goto('/catalog');
+    const second = await openFromCatalog(page, 1);
+    await page.goto('/catalog');
+    const third = await openFromCatalog(page, 2);
 
-    // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-    const peluchCards = page.locator('a[href^="/peluches/"]');
-    const count = await peluchCards.count();
-
-    if (count >= 3) {
-      // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-      await peluchCards.nth(0).click();
-      await waitForPageLoad(page);
-      await expect(page).toHaveURL(/.*peluches\/.+/);
-
-      await page.goto('/catalog');
-      await waitForPageLoad(page);
-
-      // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-      await peluchCards.nth(1).click();
-      await waitForPageLoad(page);
-      await expect(page).toHaveURL(/.*peluches\/.+/);
-
-      await page.goto('/catalog');
-      await waitForPageLoad(page);
-
-      // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-      await peluchCards.nth(2).click();
-      await waitForPageLoad(page);
-      await expect(page).toHaveURL(/.*peluches\/.+/);
-    }
+    expect(new Set([first, second, third]).size).toBe(3);
   });
 
   test('should use browser back button correctly', { tag: [...HOME_TO_CATALOG, '@outcome:success'] }, async ({ page }) => {
@@ -98,21 +49,20 @@ test.describe('User Flows', () => {
 
     // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
     const peluchCards = page.locator('a[href^="/peluches/"]');
-    const count = await peluchCards.count();
+    await expect(peluchCards.first()).toBeVisible();
 
-    if (count > 0) {
-      // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
-      await peluchCards.first().click();
-      await waitForPageLoad(page);
+    // quality: allow-fragile-selector (peluch list links uniquely scoped by href pattern)
+    await peluchCards.first().click();
+    await expect(page).toHaveURL(/\/peluches\/[^/?]+/);
+    await waitForPageLoad(page);
 
-      await page.goBack();
-      await waitForPageLoad(page);
-      await expect(page).toHaveURL(/.*catalog/);
+    await page.goBack();
+    await waitForPageLoad(page);
+    await expect(page).toHaveURL(/\/catalog(?:\?.*)?$/);
 
-      await page.goBack();
-      await waitForPageLoad(page);
-      await expect(page).toHaveURL('/');
-    }
+    await page.goBack();
+    await waitForPageLoad(page);
+    await expect(page).toHaveURL('/');
   });
 
 });

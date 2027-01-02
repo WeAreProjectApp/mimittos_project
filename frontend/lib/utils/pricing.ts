@@ -1,7 +1,10 @@
 import type { OrderListItem, PaymentMode } from '../types'
 
+/** Round to the nearest 100 as the server that charges does: a tie goes to the even hundred. Math.round sends them all up. */
 export function roundToHundred(value: number): number {
-  return Math.round(value / 100) * 100
+  const hundreds = value / 100
+  const below = Math.floor(hundreds)
+  return (hundreds - below === 0.5 && below % 2 === 0 ? below : Math.round(hundreds)) * 100
 }
 
 export function computeDeposit(total: number, depositPct: number): number {

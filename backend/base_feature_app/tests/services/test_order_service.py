@@ -252,6 +252,15 @@ def test_calculate_deposit_rounds_to_nearest_100():
     assert result % 100 == 0
 
 
+@override_settings(DEPOSIT_PERCENTAGE=50)
+@pytest.mark.parametrize(('total', 'deposit'), [
+    (8500, 4200), (8700, 4400), (28500, 14200), (35500, 17800), (1700, 800),
+])
+def test_a_half_that_ends_in_50_goes_to_the_even_hundred(total, deposit):
+    """Catches: the shop starts to charge one amount and the site to show another. pricing.test.ts holds the same table."""
+    assert OrderService.calculate_deposit(total) == deposit
+
+
 @pytest.mark.django_db
 @override_settings(DEPOSIT_PERCENTAGE=30)
 def test_calculate_deposit_uses_deposit_percentage_setting():
@@ -263,6 +272,17 @@ def test_calculate_deposit_uses_deposit_percentage_setting():
 # ---------------------------------------------------------------------------
 # create_order
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(('price', 'expected'), [(50100, 25000), (50300, 25200)])
+def test_create_order_rounds_halfway_deposit_to_even_hundred(peluch, size, color, price, expected):
+    PeluchSizePrice.objects.create(peluch=peluch, size=size, price=price, deposit_percentage=50)
+
+    order = OrderService.create_order(_order_data(peluch, (size, color, 1)))
+
+    assert order.amount_paid_now == expected
+    assert WompiTransaction.objects.get(order=order).amount_in_cents == expected * 100
 
 @pytest.mark.django_db
 @patch('base_feature_app.services.order_service.OrderService.mark_media_as_used')

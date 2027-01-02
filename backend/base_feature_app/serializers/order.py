@@ -105,7 +105,10 @@ class OrderItemCreateSerializer(serializers.Serializer):
     peluch_id = serializers.IntegerField()
     size_id = serializers.IntegerField()
     color_id = serializers.IntegerField()
-    quantity = serializers.IntegerField(min_value=1, max_value=10)
+    # The checkout shows this message to the customer, under the name of the peluch.
+    quantity = serializers.IntegerField(min_value=1, max_value=10, error_messages={
+        'max_value': 'Puedes pedir hasta {max_value} unidades de este peluche.',
+    })
     has_huella = serializers.BooleanField(default=False)
     huella_type = serializers.ChoiceField(
         choices=OrderItem.HuellaType.choices, required=False, allow_blank=True

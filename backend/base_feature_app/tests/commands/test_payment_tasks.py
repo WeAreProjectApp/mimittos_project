@@ -132,14 +132,18 @@ def test_the_daily_look_finds_an_approval_that_was_not_the_last(payment, wompi):
 
 
 @override_settings(ADMIN_EMAIL='shop@example.com')
+@pytest.mark.parametrize(('last', 'hours'), [
+    pytest.param('PENDING', 2, id='while-the-last-one-is-open'),
+    pytest.param('DECLINED', 25, id='when-the-last-one-would-close-the-order'),
+])
 def test_the_daily_look_finds_it_too_when_the_tries_shared_a_reference(
-    payment, wompi, mailoutbox, django_capture_on_commit_callbacks,
+    payment, wompi, mailoutbox, django_capture_on_commit_callbacks, last, hours,
 ):
     """Catches: the same loss in the orders from before, which kept only the id of the last try."""
-    for charge_id, status in (('first', 'APPROVED'), ('second', 'DECLINED'), ('third', 'PENDING')):
+    for charge_id, status in (('first', 'APPROVED'), ('second', 'DECLINED'), ('third', last)):
         wompi.add(charge_id, _REFERENCE, status)
     WompiTransaction.objects.filter(pk=payment.pk).update(wompi_id='third')
-    _make_older(payment, 2)
+    _make_older(payment, hours)
 
     with django_capture_on_commit_callbacks(execute=True):
         reconcile_pending_payments.call_local()
@@ -181,11 +185,27 @@ def test_a_day_is_counted_from_the_last_try(payment, wompi, with_attempts, order
     assert _order_status(payment) == order_status
 
 
+@pytest.mark.parametrize('status', ['DECLINED', 'VOIDED', 'ERROR'])
+def test_the_daily_look_leaves_a_rejected_buyer_a_day_to_pay(payment, wompi, status):
+    """Catches: a buyer rejected at night who comes back with another card, and finds the order cancelled."""
+    pay(payment)
+    wompi.ends('charge-1', status)
+    _make_older(payment, 2)
+
+    reconcile_pending_payments.call_local()
+    pay(payment, 'CARD')
+
+    assert outcome(payment) == (
+        ('charge-2', 'pending', Order.Status.PENDING_PAYMENT),
+        [('charge-1', status.lower()), ('charge-2', 'pending')],
+    )
+
+
 def test_the_daily_look_cancels_the_order_of_a_known_decline(payment, wompi):
     """Catches: an order that stays open for ever because its decline arrived in an event."""
     pay(payment)
     wompi.tells('charge-1', 'DECLINED')
-    _make_older(payment, 2)
+    _make_older(payment, 25)
 
     reconcile_pending_payments.call_local()
 
